@@ -1,0 +1,40 @@
+# SerpTect — Project Brief Template
+# Read-Only Scaffolding Template (tenants/_template/project_brief.yaml)
+
+project_id: "prj_template_001"
+client_slug: "_template"
+created_at: "2026-01-01"
+
+business_profile:
+  brand_name_en: "Example Brand"
+  brand_name_local: "Example Brand"
+  primary_domain: "https://example.com"
+  business_models:
+    - "ecommerce"       # ecommerce | b2b_saas | service | publisher | local_business
+  target_countries:
+    - "US"
+  target_languages:
+    - "en"
+  priority_products_or_services:
+    - name: "Primary High-Margin Product or Service"
+      target_url: "https://example.com/category/main"
+      margin_tier: "HIGH"
+  direct_competitors:
+    - "https://competitor-a.example.com"
+    - "https://competitor-b.example.com"
+
+technical_context:
+  cms_or_framework: "Next.js / WordPress"
+  staging_url: "https://staging.example.com"
+  sitemap_url: "https://example.com/sitemap.xml"
+  has_gsc_readonly_access: true
+  has_ga4_readonly_access: true
+  has_server_logs: false
+
+governance_and_limits:
+  max_crawl_urls: 500
+  max_serp_api_queries: 100
+  max_run_cost_usd: 5.00
+  require_human_approval_at:
+    - "WF-01_ONBOARDING_COMPLETE"
+    - "WF-18_FINAL_CLIENT_REPORT"

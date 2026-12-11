@@ -1,0 +1,8 @@
+# SerpTect — Optional ML & Legacy Rendering Dependencies
+# Core uses deterministic TF-IDF MMR and PlaywrightRendererPool by default;
+# install these only if you explicitly want live neural KeyBERT/sentence-transformers
+# embeddings or Crawl4AI headless fallback (~1.3 GB with PyTorch CPU).
+
+keybert>=0.9.0
+sentence-transformers>=3.0.0
+crawl4ai>=0.9.5

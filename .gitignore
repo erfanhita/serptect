@@ -1,0 +1,52 @@
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Environment & Credentials
+.env
+.env.*
+!.env.example
+*credentials*.json
+*secret*.json
+*token*.json
+*cookies*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Local Databases, Backups, Outputs & Runtime Artifacts
+data/
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+outputs/
+tmp/
+.browser_profile/
+*.log
+
+# Multi-Tenant Client Workspaces (keep ONLY tenants/_template/)
+tenants/*
+!tenants/_template/
+!tenants/_template/**
+
+# Personal Agent Skills & IDE
+.agents/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

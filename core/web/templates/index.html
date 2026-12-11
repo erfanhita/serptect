@@ -1,0 +1,2086 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="light">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SerpTect — میز کار عملیات سئو</title>
+  <link rel="preload" href="/static/fonts/vazirmatn/Vazirmatn-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/static/fonts/vazirmatn/Vazirmatn-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/static/css/dashboard.css?v=20261204_crawl_studio_v1">
+  <script>
+    // Apply saved theme & sidebar state immediately before paint (zero flicker)
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem("serptect_theme") || "light";
+        document.documentElement.setAttribute("data-theme", savedTheme);
+        if (window.innerWidth >= 1024 && localStorage.getItem("serptect_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (e) {}
+    })();
+
+    window.toggleTheme = function () {
+      var cur = document.documentElement.getAttribute("data-theme") || "light";
+      var next = cur === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("serptect_theme", next); } catch (e) {}
+      if (window.updateThemeToggleIcon) window.updateThemeToggleIcon();
+    };
+
+    window.toggleSidebar = function (e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      var html = document.documentElement;
+      var body = document.body;
+      var container = document.querySelector(".app-container") || body;
+      var sidebar = document.getElementById("sidebar");
+
+      if (window.innerWidth < 1024) {
+        var open = !html.classList.contains("mobile-sidebar-open");
+        html.classList.toggle("mobile-sidebar-open", open);
+        if (body) body.classList.toggle("mobile-sidebar-open", open);
+        return;
+      }
+
+      var collapsed = !container.classList.contains("sidebar-collapsed");
+      [html, body, container].forEach(function (el) {
+        if (el) el.classList.toggle("sidebar-collapsed", collapsed);
+      });
+      if (sidebar) sidebar.classList.toggle("collapsed", collapsed);
+      try { localStorage.setItem("serptect_sidebar_collapsed", collapsed ? "true" : "false"); } catch (err) {}
+
+      var title = collapsed ? "باز کردن منو (Ctrl+B)" : "جمع کردن منو (Ctrl+B)";
+      ["sidebarToggleBtn", "headerSidebarToggleBtn"].forEach(function (id) {
+        var btn = document.getElementById(id);
+        if (btn) {
+          btn.title = title;
+          btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        }
+      });
+    };
+
+    window.closeMobileSidebar = function () {
+      document.documentElement.classList.remove("mobile-sidebar-open");
+      if (document.body) document.body.classList.remove("mobile-sidebar-open");
+    };
+
+    document.addEventListener("keydown", function (e) {
+      var active = document.activeElement;
+      var isInput = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable);
+      if ((e.ctrlKey || e.metaKey) && (e.key === "b" || e.key === "B" || e.code === "KeyB") && !isInput) {
+        e.preventDefault();
+        window.toggleSidebar(e);
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K" || e.code === "KeyK")) {
+        e.preventDefault();
+        if (window.openCommandPalette) window.openCommandPalette();
+      }
+    });
+  </script>
+</head>
+
+<body>
+  <div class="mobile-backdrop" id="mobileBackdrop" onclick="window.closeMobileSidebar()"></div>
+
+  <div class="app-container">
+    <!-- Clean 5-Workspace Sidebar + Utility Settings -->
+    <aside class="sidebar" id="sidebar" aria-label="منوی اصلی">
+      <div class="sidebar-header">
+        <div class="brand-icon" id="sidebarBrandIcon" onclick="window.toggleSidebar(event)" title="SerpTect (Ctrl+B)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>SerpTect</h1>
+          <span>میز کار عملیات سئو</span>
+        </div>
+        <button type="button" class="sidebar-toggle-btn" id="sidebarToggleBtn" onclick="window.toggleSidebar(event)" title="جمع کردن منو (Ctrl+B)" aria-label="تغییر وضعیت سایدبار">
+          <svg class="toggle-icon toggle-icon-collapse" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+          <svg class="toggle-icon toggle-icon-expand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">فضاهای کاری</div>
+
+        <a class="nav-item active" data-tab="dashboard" title="نمای کلی">
+          <span class="icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+              <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+              <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+            </svg>
+          </span>
+          <span class="nav-label">نمای کلی</span>
+        </a>
+
+        <div class="nav-group" id="navGscGroup">
+          <button type="button" class="nav-item nav-group-toggle" id="navGscToggle" aria-expanded="false" aria-controls="navGscSubmenu" title="سرچ کنسول">
+            <span class="icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 3v18h18"></path>
+                <path d="m7 14 4-4 4 3 5-6"></path>
+              </svg>
+            </span>
+            <span class="nav-label">سرچ کنسول</span>
+            <span class="gsc-conn-dot" id="navGscConnDot" aria-hidden="true"></span>
+            <span class="nav-chevron" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </span>
+          </button>
+          <div class="nav-submenu" id="navGscSubmenu" hidden>
+            <a class="nav-subitem active" data-gsc-sub="overview" title="نمای کلی سرچ کنسول">
+              <span class="sub-dot" aria-hidden="true"></span>
+              <span class="nav-label">نمای کلی</span>
+            </a>
+            <a class="nav-subitem" data-gsc-sub="performance" title="عملکرد کامل سایت">
+              <span class="sub-dot" aria-hidden="true"></span>
+              <span class="nav-label">عملکرد کامل سایت</span>
+            </a>
+            <a class="nav-subitem" data-gsc-sub="changes" title="تغییرات و ناهنجاری‌ها">
+              <span class="sub-dot" aria-hidden="true"></span>
+              <span class="nav-label">تغییرات</span>
+            </a>
+            <a class="nav-subitem" data-gsc-sub="insights" title="فرصت‌های رشد و رقابت صفحات">
+              <span class="sub-dot" aria-hidden="true"></span>
+              <span class="nav-label">فرصت‌های رشد</span>
+              <span class="nav-badge" id="gscInsightsBadge" style="display:none;">0</span>
+            </a>
+            <a class="nav-subitem" data-gsc-sub="index_health" title="سلامت ایندکس و سایت‌مپ">
+              <span class="sub-dot" aria-hidden="true"></span>
+              <span class="nav-label">سلامت ایندکس</span>
+            </a>
+            <a class="nav-subitem" data-gsc-sub="explorer" title="کاوشگر کلمه و صفحه">
+              <span class="sub-dot" aria-hidden="true"></span>
+              <span class="nav-label">کاوشگر</span>
+            </a>
+          </div>
+        </div>
+
+        <a class="nav-item" data-tab="keywords" title="کلمات و معماری صفحات">
+          <span class="icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+              <polyline points="2 17 12 22 22 17"></polyline>
+              <polyline points="2 12 12 17 22 12"></polyline>
+            </svg>
+          </span>
+          <span class="nav-label">کلمات و معماری صفحات</span>
+        </a>
+
+        <a class="nav-item" data-tab="url_manager" title="مدیریت URL، ریدایرکت ۳۰۱ و نقشه مهاجرت">
+          <span class="icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+          </span>
+          <span class="nav-label">مدیریت URL و مهاجرت</span>
+          <span class="nav-badge" id="urlManagerBadge" style="display:none;"></span>
+        </a>
+
+        <a class="nav-item" data-tab="site_audit" title="ممیزی سایت (مقالات، صفحات و فنی)">
+          <span class="icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+          </span>
+          <span class="nav-label">ممیزی سایت</span>
+          <span class="nav-badge" id="articleAuditBadge" style="display:none;"></span>
+        </a>
+
+        <a class="nav-item" data-tab="content_briefs" title="بریف محتوایی">
+          <span class="icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"></path>
+            </svg>
+          </span>
+          <span class="nav-label">بریف محتوایی</span>
+          <span class="nav-badge" id="contentBriefsBadge" style="display:none;"></span>
+        </a>
+
+        <a class="nav-item" data-tab="competitors" title="رقبا و تحلیل محتوا">
+          <span class="icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <circle cx="12" cy="12" r="6"></circle>
+              <circle cx="12" cy="12" r="2"></circle>
+            </svg>
+          </span>
+          <span class="nav-label">رقبا و تحلیل محتوا</span>
+        </a>
+
+        <a class="nav-item" data-tab="workboard_reports" title="کارها و گزارش‌ها">
+          <span class="icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line>
+              <line x1="16" y1="17" x2="8" y2="17"></line>
+            </svg>
+          </span>
+          <span class="nav-label">کارها و گزارش‌ها</span>
+        </a>
+
+        <div class="nav-divider"></div>
+
+        <a class="nav-item nav-utility" data-tab="settings_hub" title="تنظیمات و مدیریت (پروژه‌ها، درایو، تأییدها و سیستم)">
+          <span class="icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </span>
+          <span class="nav-label">تنظیمات و مدیریت</span>
+          <span class="nav-badge" id="approvalsBadge" style="display:none;">0</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span style="display:inline-flex; align-items:center; gap:6px;">
+          <span class="health-dot"></span>
+          <span>متصل و آماده</span>
+        </span>
+        <span dir="ltr">v5.6</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Wrapper -->
+    <div class="main-wrapper">
+      <!-- Slim Top Header (56px) -->
+      <header class="top-header">
+        <div class="header-right">
+          <button type="button" class="header-sidebar-toggle-btn" id="headerSidebarToggleBtn" onclick="window.toggleSidebar(event)" title="باز و بسته کردن منو (Ctrl+B)" aria-label="تغییر وضعیت سایدبار">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+
+          <div class="tenant-selector">
+            <label for="tenantSelect">پروژه:</label>
+            <select id="tenantSelect" class="tenant-select" aria-label="انتخاب پروژه فعال">
+              <option value="">در حال بارگذاری...</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="header-left">
+          <button type="button" class="cmd-trigger-btn" id="btnOpenCmdPalette" onclick="window.openCommandPalette && window.openCommandPalette()" title="پرش سریع به بخش‌ها (Ctrl+K)" aria-label="جستجو و پرش سریع">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <span class="cmd-label">پرش سریع</span>
+            <span class="cmd-kbd">Ctrl+K</span>
+          </button>
+
+          <button type="button" class="btn-icon" id="btnThemeToggle" onclick="window.toggleTheme()" title="تغییر تم روشن / تیره" aria-label="تغییر تم روشن و تیره">
+            <svg id="themeIconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+          </button>
+
+          <button type="button" class="btn-icon" id="refreshBtn" title="به‌روزرسانی داده‌ها" aria-label="به‌روزرسانی داده‌ها">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Page Content -->
+      <main class="page-container">
+
+        <!-- ============================================================
+             1. OVERVIEW / DASHBOARD (Decluttered Real SEO Snapshot)
+             ============================================================ -->
+        <section id="view-dashboard" class="view-section active">
+          <div class="view-header">
+            <div class="view-title">
+              <h2>نمای کلی پروژه</h2>
+              <p>خلاصه واقعی معماری صفحات، کلمات کلیدی، ممیزی سایت و فایل‌های آماده تحویل</p>
+            </div>
+            <div class="view-actions">
+              <span id="dashActiveProjectBadge" class="badge-status active">پروژه فعال</span>
+              <span id="dashProvenance" class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
+            </div>
+          </div>
+
+          <!-- 4 Real Operational KPIs (Zero WAL / Zero Stale SEMRUSH) -->
+          <div class="stats-grid" id="dashGlobalStats">
+            <div class="stat-card"><div class="stat-label">صفحات هدف معماری</div><div class="stat-value">--</div><div class="stat-desc">در حال بارگذاری...</div></div>
+            <div class="stat-card"><div class="stat-label">کلمات کلیدی فعال</div><div class="stat-value">--</div><div class="stat-desc">در حال بارگذاری...</div></div>
+            <div class="stat-card"><div class="stat-label">مقالات واقعی وبلاگ</div><div class="stat-value">--</div><div class="stat-desc">در حال بارگذاری...</div></div>
+            <div class="stat-card"><div class="stat-label">یافته‌های ممیزی فنی</div><div class="stat-value">--</div><div class="stat-desc">در حال بارگذاری...</div></div>
+          </div>
+
+          <!-- 3-Section Site Architecture Quick Cards -->
+          <div class="arch-summary-grid" id="dashArchSummaryGrid">
+            <button type="button" class="arch-card" onclick="window.jumpToArchitectureSection('REPAIRS')">
+              <div class="arch-card-head">
+                <span class="arch-card-title">بخش تعمیرات و زیرمجموعه‌ها</span>
+                <span class="arch-card-count" id="dashCountRepairs">--</span>
+              </div>
+              <div class="arch-card-meta" id="dashMetaRepairs">دستگاه‌های اولویت‌دار، زیرمجموعه‌های دستگاه+برند (نمایندگی‌ها) و سایر خدمات تعمیراتی</div>
+              <div class="arch-card-footer">ورود به معماری تعمیرات ←</div>
+            </button>
+
+            <button type="button" class="arch-card" onclick="window.jumpToArchitectureSection('BRANDS')">
+              <div class="arch-card-head">
+                <span class="arch-card-title">بخش برندها</span>
+                <span class="arch-card-count" id="dashCountBrands">--</span>
+              </div>
+              <div class="arch-card-meta" id="dashMetaBrands">صفحات هاب برندهای اولویت ۱، ۲ و ۳ کارفرما با لینک به زیرمجموعه‌ها</div>
+              <div class="arch-card-footer">ورود به معماری برندها ←</div>
+            </button>
+
+            <button type="button" class="arch-card" onclick="window.jumpToArchitectureSection('BLOG')">
+              <div class="arch-card-head">
+                <span class="arch-card-title">بخش مقالات و وبلاگ</span>
+                <span class="arch-card-count" id="dashCountBlog">--</span>
+              </div>
+              <div class="arch-card-meta" id="dashMetaBlog">مقالات فعال زنده، ادغام‌های ۳۰۱، بازنویسی و فرصت‌های محتوایی جدید</div>
+              <div class="arch-card-footer">ورود به بخش مقالات ←</div>
+            </button>
+          </div>
+
+          <!-- Active Client Info & Direct Excel Deliverables -->
+          <div class="panel">
+            <div class="panel-header">
+              <h3>وضعیت دامنه و فایل‌های تحویلی کلیدی</h3>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="switchTab('workboard_reports')">مشاهده همه گزارش‌ها</button>
+            </div>
+            <div id="dashActiveProjectContent">
+              <p style="color:var(--text-muted); font-size:0.84rem;">در حال دریافت خلاصه پروژه...</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================
+             2. KEYWORDS & PAGE ARCHITECTURE (3 Focused Sub-Views)
+             ============================================================ -->
+        <section id="view-keywords" class="view-section">
+          <div class="view-header">
+            <div class="view-title">
+              <h2>کلمات کلیدی و معماری صفحات</h2>
+              <p>تفکیک ساختار سایت به سه بخش مجزا (تعمیرات و زیرمجموعه‌ها، برندها، مقالات) به همراه بانک کلمات و میز کار تایتل</p>
+            </div>
+            <div class="view-actions">
+              <a id="btnDlMasterMapXlsx" href="/api/v1/projects/demo_tenant/reports/download?filename=keyword_targeting_master_map.xlsx" class="btn-sheet-link" download>Master Map XLSX</a>
+              <a id="btnDlBrandsXlsx" href="/api/v1/projects/demo_tenant/reports/download?filename=brand_priority_keyword_research.xlsx" class="btn-sheet-link" download>Brands XLSX</a>
+              <a id="btnDlBlogAuditXlsx" href="/api/v1/projects/demo_tenant/reports/download?filename=blog_targeting_and_audit.xlsx" class="btn-sheet-link" download>Blog Audit XLSX</a>
+            </div>
+          </div>
+
+          <!-- Clean 3-Subtab Bar (No Cluttered 5-Tab Overload) -->
+          <div class="subtab-bar" role="tablist">
+            <button type="button" class="subtab-btn kw-subtab active" data-sub="mappings">معماری صفحات (تعمیرات / برندها / مقالات)</button>
+            <button type="button" class="subtab-btn kw-subtab" data-sub="bank">بانک کلمات کلیدی</button>
+            <button type="button" class="subtab-btn kw-subtab" data-sub="selected-30">میز کار سئو تایتل و H1 (۳۰ خدمت)</button>
+          </div>
+
+          <!-- 2.1 Page Architecture (Default Active View) -->
+          <div id="kwSub-mappings" class="panel">
+            <!-- 3-Section Site Architecture Switcher -->
+            <div class="mode-switch-container">
+              <button type="button" class="btn-mode-tab active" id="btnModeRepairs" onclick="switchTargetingMode('REPAIRS')">
+                تعمیرات و دستگاه‌ها + زیرمجموعه‌ها (<span id="countModeRepairs">0</span>)
+              </button>
+              <button type="button" class="btn-mode-tab" id="btnModeBrands" onclick="switchTargetingMode('BRANDS')">
+                برندها — اولویت کارفرما و بقیه (<span id="countModeBrands">0</span>)
+              </button>
+              <button type="button" class="btn-mode-tab" id="btnModeBlog" onclick="switchTargetingMode('BLOG')">
+                مقالات و وبلاگ (<span id="countModeBlog">0</span>)
+              </button>
+            </div>
+
+            <!-- Section Pills: Repairs -->
+            <div class="pill-filters" id="pillsRepairs">
+              <button type="button" class="pill-filter active" data-ptype="REPAIRS" id="pillRepAll">همه تعمیرات (<span id="countRepAll">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="REPAIRS_APPLIANCES" id="pillRepApp">دستگاه‌های اصلی (<span id="countRepApp">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="REPAIRS_CAT_BRAND" id="pillRepCatBrand">زیرمجموعه دستگاه+برند (<span id="countRepCatBrand">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="REPAIRS_OTHER" id="pillRepOther">سایر تعمیرات موجود (<span id="countRepOther">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="REPAIRS_OPTIMIZE" id="pillRepOpt">موجود زنده (<span id="countRepOpt">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="REPAIRS_CREATE" id="pillRepCreate">جدید CREATE (<span id="countRepCreate">0</span>)</button>
+            </div>
+
+            <!-- Section Pills: Brands -->
+            <div class="pill-filters" id="pillsBrands" style="display:none;">
+              <button type="button" class="pill-filter active" data-ptype="BRANDS" id="pillBrdAll">همه برندها (<span id="countBrdAll">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BRANDS_P1" id="pillBrdP1">اولویت اول (<span id="countBrdP1">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BRANDS_P2" id="pillBrdP2">اولویت دوم (<span id="countBrdP2">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BRANDS_P3" id="pillBrdP3">اولویت سوم (<span id="countBrdP3">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BRANDS_OPTIMIZE" id="pillBrdOpt">موجود زنده (<span id="countBrdOpt">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BRANDS_CREATE" id="pillBrdCreate">جدید CREATE (<span id="countBrdCreate">0</span>)</button>
+            </div>
+
+            <!-- Section Pills: Blog -->
+            <div class="pill-filters" id="pillsBlog" style="display:none;">
+              <button type="button" class="pill-filter active" data-ptype="BLOG" id="pillBlogAll">همه مقالات (<span id="countBlogAll">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BLOG_KEEP" id="pillBlogKeep">فعال زنده (<span id="countBlogKeep">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BLOG_NEW" id="pillBlogNew">مقاله جدید (<span id="countBlogNew">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BLOG_REDIRECT" id="pillBlogRed">ادغام ۳۰۱ (<span id="countBlogRed">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BLOG_REWRITE" id="pillBlogRew">بازنویسی (<span id="countBlogRew">0</span>)</button>
+              <button type="button" class="pill-filter" data-ptype="BLOG_REMOVE" id="pillBlogDel">حذف ۴۱۰ (<span id="countBlogDel">0</span>)</button>
+            </div>
+
+            <!-- Compact Single-Row Filter Bar -->
+            <div class="filter-bar">
+              <input type="text" id="pageSearchInput" class="search-input" dir="auto" placeholder="جستجو در نام صفحه، برند، دستگاه، کلمه اصلی یا URL...">
+              <select id="pagePriorityFilter" class="select-filter" aria-label="اولویت کارفرما">
+                <option value="ALL">همه اولویت‌ها</option>
+                <option value="P1">اولویت اول (P1)</option>
+                <option value="P2">اولویت دوم (P2)</option>
+                <option value="P3">اولویت سوم (P3)</option>
+                <option value="OTHER">سایر موارد موجود</option>
+              </select>
+              <select id="pagePillarFilter" class="select-filter" style="max-width:190px;" aria-label="فیلتر حوزه">
+                <option value="ALL">همه دسته‌ها</option>
+              </select>
+              <select id="pageActionFilter" class="select-filter" aria-label="فیلتر وضعیت">
+                <option value="ALL">همه اقدامات</option>
+                <option value="OPTIMIZE">OPTIMIZE (موجود)</option>
+                <option value="CREATE">CREATE (جدید)</option>
+                <option value="301 REDIRECT">301 REDIRECT</option>
+                <option value="REWRITE / OPTIMIZE">REWRITE</option>
+                <option value="REMOVE / 410">REMOVE / 410</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnToggleExpandAll" onclick="toggleAllAlternatives()">باز کردن کلمات فرعی</button>
+              <span id="pageCount" style="font-size:0.78rem; color:var(--text-muted); margin-inline-start:auto;">0 صفحه</span>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table" id="targetingMainTable">
+                <thead>
+                  <tr>
+                    <th style="width:60px;">کد</th>
+                    <th style="min-width:180px;">صفحه هدف و کلمات جایگزین</th>
+                    <th style="width:82px;">اقدام</th>
+                    <th style="width:52px;">حجم</th>
+                    <th style="width:48px;">کلیک</th>
+                    <th style="width:46px;">رتبه</th>
+                    <th style="width:86px;">قصد</th>
+                    <th style="width:100px;">دسته</th>
+                    <th style="min-width:112px;">کلمه اصلی</th>
+                    <th style="min-width:142px;">آدرس URL</th>
+                    <th style="width:68px;">جزئیات</th>
+                  </tr>
+                </thead>
+                <tbody id="pageTableBody">
+                  <tr><td colspan="11" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری معماری صفحات...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 2.2 Keyword Bank Subview -->
+          <div id="kwSub-bank" class="panel" style="display:none;">
+            <div class="mode-switch-container">
+              <button type="button" class="btn-mode-tab active" id="btnBankSecAll" onclick="switchBankSection('ALL')">همه کلمات (<span id="countBankAll">0</span>)</button>
+              <button type="button" class="btn-mode-tab" id="btnBankSecRepairs" onclick="switchBankSection('REPAIRS')">تعمیرات و زیرمجموعه‌ها (<span id="countBankRepairs">0</span>)</button>
+              <button type="button" class="btn-mode-tab" id="btnBankSecBrands" onclick="switchBankSection('BRANDS')">برندها (<span id="countBankBrands">0</span>)</button>
+              <button type="button" class="btn-mode-tab" id="btnBankSecBlog" onclick="switchBankSection('BLOG')">مقالات (<span id="countBankBlog">0</span>)</button>
+            </div>
+            <div class="filter-bar">
+              <input type="text" id="kwSearchInput" class="search-input" dir="auto" placeholder="جستجوی کلمه کلیدی...">
+              <select id="kwPriorityFilter" class="select-filter" aria-label="اولویت کارفرما">
+                <option value="ALL">همه اولویت‌ها</option>
+                <option value="P1">اولویت اول (P1)</option>
+                <option value="P2">اولویت دوم (P2)</option>
+                <option value="P3">اولویت سوم (P3)</option>
+                <option value="OTHER">سایر موارد</option>
+              </select>
+              <select id="kwAllocFilter" class="select-filter" aria-label="وضعیت تخصیص">
+                <option value="ALL">همه وضعیت‌ها</option>
+                <option value="MAPPED">تخصیص‌یافته (MAPPED)</option>
+                <option value="UNMAPPED">تخصیص‌نیافته</option>
+              </select>
+              <select id="kwIntentFilter" class="select-filter" aria-label="قصد کاربر">
+                <option value="">همه قصدها</option>
+                <option value="TRANSACTIONAL">Transactional</option>
+                <option value="COMMERCIAL">Commercial</option>
+                <option value="INFORMATIONAL">Informational</option>
+              </select>
+              <select id="kwMinVolume" class="select-filter" aria-label="حداقل حجم">
+                <option value="0">حداقل حجم: ۰</option>
+                <option value="50">بیش از ۵۰</option>
+                <option value="200">بیش از ۲۰۰</option>
+                <option value="1000">بیش از ۱,۰۰۰</option>
+              </select>
+              <select id="kwPageTypeFilter" class="select-filter" style="display:none;"><option value="ALL">ALL</option></select>
+              <button type="button" class="btn btn-primary btn-sm" id="btnFilterKeywords">اعمال</button>
+              <span id="kwBankCount" style="font-size:0.78rem; color:var(--text-muted); margin-inline-start:auto;">0 کلمه</span>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>کلمه کلیدی و نقش</th>
+                    <th>حجم</th>
+                    <th>قصد</th>
+                    <th>دسته</th>
+                    <th>بخش و صفحه هدف</th>
+                    <th>سرچ کنسول</th>
+                    <th>منبع داده</th>
+                  </tr>
+                </thead>
+                <tbody id="kwBankTableBody">
+                  <tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری بانک کلمات...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 2.3 Selected 30 Services Title & H1 Workbench -->
+          <div id="kwSub-selected-30" class="panel" style="display:none;">
+            <div class="targeting-header-bar">
+              <div>
+                <h3 style="margin:0;">میز کار ویرایش سئو تایتل و H1 (۳۰ خدمت اصلی منو)</h3>
+                <p style="font-size:0.8rem; color:var(--text-muted); margin-top:3px;">ویرایش مستقیم تایتل، تگ H1 و متا دیسکریپشن و ذخیره خودکار در فایل اکسل</p>
+              </div>
+              <div class="targeting-links-group">
+                <button type="button" id="btnBulkSaveTitles" class="btn btn-primary btn-sm" onclick="saveAllSelectedTitles()">ذخیره همه تغییرات</button>
+                <button type="button" id="btnCopyAllTitles" class="btn btn-secondary btn-sm" onclick="copyAllTitlesAndH1()">کپی همه</button>
+                <a id="btnDlSelectedXlsx" href="#" class="btn btn-secondary btn-sm" download>دانلود اکسل</a>
+                <a id="btnDlSelectedCoreCsv" href="#" class="btn btn-secondary btn-sm" download>دانلود CSV</a>
+                <a id="btnPreviewSelectedHtml" href="#" target="_blank" class="btn btn-secondary btn-sm">گزارش HTML</a>
+              </div>
+            </div>
+
+            <div class="stats-grid" style="margin-bottom:14px;">
+              <div class="stat-card"><div class="stat-label">خدمات منتخب</div><div class="stat-value" id="kpiSelectedCount">30</div></div>
+              <div class="stat-card"><div class="stat-label">سرچ والیوم ماهانه</div><div class="stat-value" id="kpiSelectedVolume">--</div></div>
+              <div class="stat-card"><div class="stat-label">کلمات کلیدی متصل</div><div class="stat-value" id="kpiSelectedKeywords">--</div></div>
+              <div class="stat-card"><div class="stat-label">وضعیت</div><div class="stat-value" id="kpiEditStatus" style="font-size:1rem;">آماده ویرایش</div></div>
+            </div>
+
+            <div class="filter-bar">
+              <input type="text" id="selectedServicesSearchInput" class="search-input" dir="auto" placeholder="جستجو در خدمت، کلمه اصلی یا تایتل...">
+              <select id="selectedServicesCategoryFilter" class="select-filter">
+                <option value="ALL">همه دسته‌ها</option>
+                <option value="آشپزخانه">آشپزخانه</option>
+                <option value="نظافت و زیبایی">نظافت و زیبایی</option>
+                <option value="سرمایش و گرمایش">سرمایش و گرمایش</option>
+                <option value="صنعتی">صنعتی</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" id="btnFilterSelectedServices">اعمال</button>
+            </div>
+
+            <div id="saveToastNotice" style="display:none; padding:10px 14px; border-radius:8px; margin-bottom:12px; background:var(--accent-success-soft); color:var(--accent-emerald); font-weight:600; font-size:0.84rem;">
+              <span id="saveToastNoticeText">تغییرات ذخیره شد.</span>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table" id="selectedServicesTable" style="min-width:1050px;">
+                <thead>
+                  <tr>
+                    <th style="width:45px;">#</th>
+                    <th style="width:210px;">دسته و خدمت</th>
+                    <th style="width:250px;">کلمات پرسرچ</th>
+                    <th style="min-width:290px;">سئو تایتل پیشنهادی</th>
+                    <th style="min-width:290px;">تگ H1 و متا</th>
+                    <th style="width:80px;">ذخیره</th>
+                  </tr>
+                </thead>
+                <tbody id="selectedServicesTableBody">
+                  <tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Hidden legacy hooks for graceful fallback -->
+          <div id="kwSub-clusters" style="display:none;"><span id="clustersCount">0</span><table><tbody id="kwClustersTableBody"></tbody></table></div>
+          <div id="kwSub-opportunities" style="display:none;"><table><tbody id="kwOpportunitiesTableBody"></tbody></table></div>
+        </section>
+
+        <!-- ============================================================
+             2.5 URL MANAGEMENT & SITE MIGRATION HUB
+             ============================================================ -->
+        <section id="view-url_manager" class="view-section">
+          <div class="view-header">
+            <div class="view-title">
+              <h2>مدیریت URL و نقشه مهاجرت به سایت اختصاصی</h2>
+              <p>جدول‌بندی کامل ریدایرکت ۳۰۱ تمام آدرس‌های فعلی (سایت‌مپ زنده + Redirection وردپرس + GSC)، طراحی URL بهینه انگلیسی برای صفحات جدید و خروجی جامع فنی</p>
+            </div>
+            <div class="view-actions um-export-toolbar">
+              <a id="umBtnDlXlsx" href="/api/v1/projects/demo_tenant/url-manager/export/xlsx" class="btn btn-primary btn-sm" download>اکسل اجرایی (.xlsx)</a>
+              <a id="umBtnDlDocx" href="/api/v1/projects/demo_tenant/url-manager/export/docx" class="btn btn-secondary btn-sm" download>سند اجرایی Word (.docx)</a>
+              <a id="umBtnDlCsv" href="/api/v1/projects/demo_tenant/url-manager/export/csv" class="btn btn-secondary btn-sm" download>CSV</a>
+              <a id="umBtnDlNginx" href="/api/v1/projects/demo_tenant/url-manager/export/nginx" class="btn btn-secondary btn-sm" download>Nginx</a>
+              <a id="umBtnDlNextjs" href="/api/v1/projects/demo_tenant/url-manager/export/nextjs" class="btn btn-secondary btn-sm" download>Next.js</a>
+              <button type="button" id="umBtnViewSpec" class="btn btn-secondary btn-sm">سند خلاصه</button>
+              <button type="button" id="umBtnRebuild" class="btn btn-secondary btn-sm">بازسازی و اعتبارسنجی</button>
+            </div>
+          </div>
+
+          <div id="umEmptyState" class="panel" style="display:none; text-align:center; padding:36px 20px;">
+            <h3 style="margin-bottom:8px;">هنوز نقشه مدیریت URL برای این پروژه تولید نشده است</h3>
+            <p style="font-size:0.84rem; color:var(--text-muted);">برای ساخت نقشه مهاجرت URLها، ابتدا ممیزی سایت‌مپ و معماری صفحات پروژه را تکمیل کنید.</p>
+          </div>
+
+          <div id="umWorkspaceMain">
+            <!-- 4 Executive KPI Cards -->
+            <div class="stats-grid">
+              <div class="stat-card">
+                <div class="stat-label">ریدایرکت‌های ۳۰۱ (۱ جهشی)</div>
+                <div class="stat-value" id="umKpiRedirects">--</div>
+                <div class="stat-desc" id="umKpiRedirectsDesc">در حال بارگذاری...</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">صفحات جدید (CREATE)</div>
+                <div class="stat-value" id="umKpiNewPages">--</div>
+                <div class="stat-desc" id="umKpiNewPagesDesc">در حال بارگذاری...</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">کل صفحات نهایی سایت جدید</div>
+                <div class="stat-value" id="umKpiFinalPages">--</div>
+                <div class="stat-desc" id="umKpiFinalPagesDesc">در حال بارگذاری...</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">کلیک ۱۶ماهه GSC محافظت‌شده</div>
+                <div class="stat-value" id="umKpiProtectedTraffic">--</div>
+                <div class="stat-desc" id="umKpiProtectedTrafficDesc">در حال بارگذاری...</div>
+              </div>
+            </div>
+
+            <!-- Deterministic QA Validation Strip -->
+            <div class="um-qa-strip" id="umQaValidationStrip" aria-label="وضعیت گیت‌های تضمین کیفیت مهاجرت"></div>
+
+            <!-- 4 Clean Subtabs -->
+            <div class="subtab-bar" role="tablist">
+              <button type="button" class="subtab-btn um-subtab active" data-umsub="redirects">نقشه ریدایرکت ۳۰۱ و ۴۱۰ (<span id="umSubCountRedirects">۰</span>)</button>
+              <button type="button" class="subtab-btn um-subtab" data-umsub="new_pages">صفحات جدید و URL بهینه (<span id="umSubCountNewPages">۰</span>)</button>
+              <button type="button" class="subtab-btn um-subtab" data-umsub="blueprint">معماری نهایی سایت جدید (<span id="umSubCountBlueprint">۰</span>)</button>
+              <button type="button" class="subtab-btn um-subtab" data-umsub="sitemap_server">ممیزی سایت‌مپ، قوانین سرور و خروجی‌ها</button>
+            </div>
+
+            <!-- Subtab 1: 301 & 410 Redirect Map -->
+            <div id="umSub-redirects" class="panel">
+              <div class="pill-filters" id="umRedirectGroupPills">
+                <button type="button" class="pill-filter active" data-umgroup="ALL">همه (<span id="umPillAll">۰</span>)</button>
+                <button type="button" class="pill-filter" data-umgroup="LIVE_SITEMAP_ALL">سایت‌مپ زنده (<span id="umPillSitemap">۰</span>)</button>
+                <button type="button" class="pill-filter" data-umgroup="LIVE_SITEMAP_PAGE">برگه‌های WP (<span id="umPillPages">۰</span>)</button>
+                <button type="button" class="pill-filter" data-umgroup="LIVE_SITEMAP_POST">پست‌های WP (<span id="umPillPosts">۰</span>)</button>
+                <button type="button" class="pill-filter" data-umgroup="WP_REDIRECTION_FLATTENED">قوانین Redirection (<span id="umPillWpRed">۰</span>)</button>
+                <button type="button" class="pill-filter" data-umgroup="GSC_LEGACY_RECOVERY">بازیابی ۴۰۴ و GSC (<span id="umPillGscLeg">۰</span>)</button>
+                <button type="button" class="pill-filter" data-umgroup="TAG_HIGH_EQUITY">تگ‌های معتبر (<span id="umPillTags">۰</span>)</button>
+                <button type="button" class="pill-filter" data-umgroup="CATEGORIES_ALL">دسته‌ها و صفحه‌بندی (<span id="umPillCats">۰</span>)</button>
+                <button type="button" class="pill-filter" data-umgroup="AUDIT_AND_REMOVED">ممیزی و حذف‌شده (<span id="umPillAudit">۰</span>)</button>
+              </div>
+
+              <div class="filter-bar um-filter-bar">
+                <input type="text" id="umRedSearchInput" class="search-input" dir="auto" placeholder="جستجو در آدرس قدیمی، آدرس جدید، عنوان، کلمه کلیدی یا کد قانون...">
+                <select id="umRedActionFilter" class="select-filter" aria-label="فیلتر اقدام HTTP">
+                  <option value="ALL">همه اقدامات</option>
+                  <option value="ALL_301">همه ریدایرکت‌های ۳۰۱</option>
+                  <option value="REDIRECT_301">301 انتقال مستقیم</option>
+                  <option value="MERGE_301">301 ادغام</option>
+                  <option value="KEEP_200">200 حفظ مسیر</option>
+                  <option value="GONE_410">410 حذف قطعی</option>
+                </select>
+                <select id="umRedLiveHttpFilter" class="select-filter" aria-label="فیلتر وضعیت زنده فعلی">
+                  <option value="ALL">وضعیت زنده (همه)</option>
+                  <option value="200">200 زنده فعلی</option>
+                  <option value="301">301 زنده فعلی</option>
+                  <option value="BROKEN_LIVE">۴۰۴ و ۳٠۱ شکسته فعلی</option>
+                  <option value="404">404 فعلی (بازیابی)</option>
+                  <option value="301→404">301→404 شکسته WP</option>
+                </select>
+                <select id="umRedSectionFilter" class="select-filter" aria-label="فیلتر بخش سایت جدید">
+                  <option value="ALL">همه بخش‌های مقصد</option>
+                  <option value="SERVICES">خدمات (/services/)</option>
+                  <option value="BRANDS">برندها (/brands/)</option>
+                  <option value="BLOG">وبلاگ (/blog/)</option>
+                  <option value="PARTS">قطعات (/parts/)</option>
+                  <option value="PORTFOLIO">نمونه‌کار (/portfolio/)</option>
+                  <option value="UTILITY">صفحات پایه</option>
+                  <option value="REMOVED">حذف‌شده (410)</option>
+                </select>
+                <select id="umRedIssueFilter" class="select-filter" aria-label="فیلتر مشکل URL قدیمی">
+                  <option value="ALL">همه مشکلات URL</option>
+                  <option value="PERSIAN_CHARS">دارای کاراکتر فارسی</option>
+                  <option value="DATE_IN_URL">دارای تاریخ (/YYYY/MM/)</option>
+                  <option value="MISPLACED_COMMERCIAL_IN_POST">تجاری در پست وبلاگ</option>
+                  <option value="TRUNCATED_SLUG">اسلاگ فارسی قطع‌شده</option>
+                  <option value="CURRENT_404_WITH_TRAFFIC">۴۰۴ فعلی دارای ترافیک</option>
+                  <option value="MISLEADING_SLUG">اسلاگ گمراه‌کننده</option>
+                  <option value="SPELLING_TYPO">غلط املایی در اسلاگ</option>
+                  <option value="EXISTING_REDIRECT_CHAIN">قانون پلاگین / زنجیره</option>
+                </select>
+                <select id="umRedStatusFilter" class="select-filter" aria-label="فیلتر وضعیت اجرا">
+                  <option value="ALL">همه وضعیت‌ها</option>
+                  <option value="PENDING">در انتظار</option>
+                  <option value="APPROVED">تأییدشده</option>
+                  <option value="IMPLEMENTED">پیاده‌سازی‌شده</option>
+                  <option value="VERIFIED">تست‌شده</option>
+                </select>
+                <select id="umRedSortSelect" class="select-filter" aria-label="مرتب‌سازی">
+                  <option value="gsc_impressions_desc">بیشترین ایمپرشن GSC</option>
+                  <option value="gsc_clicks_desc">بیشترین کلیک GSC</option>
+                  <option value="wp_hits_desc">بیشترین بازدید Redirection</option>
+                  <option value="priority">بالاترین اولویت</option>
+                  <option value="rule_id_asc">کد قانون</option>
+                </select>
+                <span id="umRedCounter" style="font-size:0.78rem; color:var(--text-muted); margin-inline-start:auto;">۰ ردیف</span>
+              </div>
+
+              <div class="table-responsive" style="max-height:660px; overflow-y:auto;">
+                <table class="data-table" id="umRedirectsTable">
+                  <thead>
+                    <tr>
+                      <th style="width:78px;">کد و اولویت</th>
+                      <th style="min-width:195px;">آدرس فعلی (Old URL) و مشکلات</th>
+                      <th style="width:90px;">اقدام</th>
+                      <th style="min-width:185px;">آدرس جدید بهینه (New URL)</th>
+                      <th style="min-width:175px;">صفحه هدف و دلیل</th>
+                      <th style="width:122px;">ارزش (GSC/WP)</th>
+                      <th style="width:94px;">وضعیت</th>
+                    </tr>
+                  </thead>
+                  <tbody id="umRedirectsTableBody">
+                    <tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری نقشه ریدایرکت‌ها...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Subtab 2: New Pages (CREATE) -->
+            <div id="umSub-new_pages" style="display:none;">
+              <div class="panel">
+                <div class="pill-filters" id="umNewPageSectionPills">
+                  <button type="button" class="pill-filter active" data-umsec="ALL">همه بخش‌ها</button>
+                  <button type="button" class="pill-filter" data-umsec="SERVICES">خدمات تعمیرات (/services/)</button>
+                  <button type="button" class="pill-filter" data-umsec="BRANDS">هاب برندها (/brands/)</button>
+                  <button type="button" class="pill-filter" data-umsec="BLOG">مقالات جدید (/blog/)</button>
+                </div>
+
+                <div class="filter-bar">
+                  <input type="text" id="umNpSearchInput" class="search-input" dir="auto" placeholder="جستجو در نام صفحه جدید، کلمه کلیدی، برند یا URL...">
+                  <select id="umNpPriorityFilter" class="select-filter" aria-label="اولویت">
+                    <option value="ALL">همه اولویت‌ها</option>
+                    <option value="CRITICAL">فوری (CRITICAL)</option>
+                    <option value="HIGH">بالا (HIGH)</option>
+                    <option value="MEDIUM">متوسط (MEDIUM)</option>
+                  </select>
+                  <select id="umNpIntentFilter" class="select-filter" aria-label="قصد کاربر">
+                    <option value="ALL">همه قصدها</option>
+                    <option value="TRANSACTIONAL">Transactional</option>
+                    <option value="COMMERCIAL">Commercial</option>
+                    <option value="INFORMATIONAL">Informational</option>
+                  </select>
+                  <select id="umNpStatusFilter" class="select-filter" aria-label="وضعیت اجرا">
+                    <option value="ALL">همه وضعیت‌ها</option>
+                    <option value="PENDING">در انتظار</option>
+                    <option value="APPROVED">تأییدشده</option>
+                    <option value="IMPLEMENTED">پیاده‌سازی‌شده</option>
+                    <option value="VERIFIED">تست‌شده</option>
+                  </select>
+                  <select id="umNpSortSelect" class="select-filter" aria-label="مرتب‌سازی">
+                    <option value="priority">اولویت اجرا</option>
+                    <option value="volume_desc">بیشترین حجم جستجو</option>
+                    <option value="path_asc">مسیر URL</option>
+                  </select>
+                  <span id="umNpCounter" style="font-size:0.78rem; color:var(--text-muted); margin-inline-start:auto;">۰ صفحه جدید</span>
+                </div>
+
+                <div class="table-responsive" style="max-height:600px; overflow-y:auto;">
+                  <table class="data-table" id="umNewPagesTable">
+                    <thead>
+                      <tr>
+                        <th style="width:105px;">شناسه</th>
+                        <th style="min-width:210px;">نام صفحه و کلمه کلیدی اصلی</th>
+                        <th style="min-width:230px;">URL جدید بهینه (انگلیسی)</th>
+                        <th style="min-width:175px;">صفحه والد (Parent)</th>
+                        <th style="width:76px;">حجم</th>
+                        <th style="min-width:210px;">آدرس فارسی قبلی (اصلاح‌شده)</th>
+                        <th style="width:104px;">وضعیت</th>
+                      </tr>
+                    </thead>
+                    <tbody id="umNewPagesTableBody">
+                      <tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری صفحات جدید...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="panel" id="umDedupLogPanel" style="display:none;">
+                <div class="panel-header">
+                  <div>
+                    <h3>موارد هم‌پوشانی حذف‌شده از لیست CREATE (جلوگیری از کانیبالیزیشن)</h3>
+                    <p style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">این صفحات در بررسی تطبیقی با وردپرس زنده یا ردیف‌های دیگر تکراری تشخیص داده شدند و در یک URL واحد ادغام شدند</p>
+                  </div>
+                </div>
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th style="width:120px;">شناسه</th>
+                        <th style="min-width:180px;">کلمه کلیدی</th>
+                        <th style="min-width:220px;">آدرس واحد نهایی</th>
+                        <th>توضیح فنی</th>
+                      </tr>
+                    </thead>
+                    <tbody id="umDedupLogBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtab 3: Target Site Blueprint (Final Sitemap 200) -->
+            <div id="umSub-blueprint" class="panel" style="display:none;">
+              <div class="pill-filters" id="umBlueprintOriginPills">
+                <button type="button" class="pill-filter active" data-umorig="ALL">همه صفحات سایت جدید</button>
+                <button type="button" class="pill-filter" data-umorig="MIGRATED_EXISTING">مهاجرت‌یافته از وردپرس</button>
+                <button type="button" class="pill-filter" data-umorig="NEW_CREATE">صفحات جدید (CREATE)</button>
+                <button type="button" class="pill-filter" data-umorig="REWRITE_RESTORE">بازنویسی و احیا</button>
+              </div>
+
+              <div class="filter-bar">
+                <input type="text" id="umBpSearchInput" class="search-input" dir="auto" placeholder="جستجو در نقشه کامل سایت جدید (آدرس، نام صفحه، کلیدواژه، برند)...">
+                <select id="umBpSectionFilter" class="select-filter" aria-label="فیلتر بخش">
+                  <option value="ALL">همه بخش‌ها</option>
+                  <option value="HOME">صفحه اصلی</option>
+                  <option value="SERVICES">خدمات (/services/)</option>
+                  <option value="BRANDS">برندها (/brands/)</option>
+                  <option value="PARTS">قطعات (/parts/)</option>
+                  <option value="PORTFOLIO">نمونه‌کار (/portfolio/)</option>
+                  <option value="BLOG">وبلاگ (/blog/)</option>
+                  <option value="UTILITY">صفحات پایه</option>
+                </select>
+                <select id="umBpSortSelect" class="select-filter" aria-label="مرتب‌سازی">
+                  <option value="path_asc">ساختار درختی و مسیر</option>
+                  <option value="impressions_desc">بیشترین ایمپرشن ارث‌برده</option>
+                  <option value="inbound_desc">بیشترین تعداد ریدایرکت ورودی</option>
+                </select>
+                <span id="umBpCounter" style="font-size:0.78rem; color:var(--text-muted); margin-inline-start:auto;">۰ صفحه نهایی</span>
+              </div>
+
+              <div class="table-responsive" style="max-height:660px; overflow-y:auto;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="min-width:240px;">آدرس نهایی سایت جدید (Sitemap 200)</th>
+                      <th style="width:128px;">منشأ صفحه</th>
+                      <th style="min-width:170px;">صفحه والد</th>
+                      <th style="min-width:210px;">نام صفحه و کلمه کلیدی</th>
+                      <th style="width:118px;">ریدایرکت ورودی</th>
+                      <th style="width:130px;">GSC ارث‌برده</th>
+                      <th style="width:86px;">اولویت</th>
+                    </tr>
+                  </thead>
+                  <tbody id="umBlueprintTableBody">
+                    <tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Subtab 4: Live Sitemap Audit, Server Rules & Developer Export Pack -->
+            <div id="umSub-sitemap_server" style="display:none;">
+              <div class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h3>ممیزی سایت‌مپ زنده فعلی وردپرس (<bdi dir="ltr">sitemap_index.xml</bdi> — فقط خواندنی)</h3>
+                    <p style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">بررسی مستقیم ۴ فایل سایت‌مپ فعلی بدون هیچ‌گونه دست‌کاری در وردپرس</p>
+                  </div>
+                  <span class="provenance-tag observed">FIELD_OBSERVED</span>
+                </div>
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>فایل سایت‌مپ</th>
+                        <th>کل URL</th>
+                        <th>دارای فارسی</th>
+                        <th>دارای تاریخ</th>
+                        <th>نیازمند اصلاح</th>
+                        <th>آخرین تغییر</th>
+                      </tr>
+                    </thead>
+                    <tbody id="umSitemapAuditBody"></tbody>
+                  </table>
+                </div>
+                <div class="um-issues-grid" id="umIssuesBreakdownGrid"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h3>استاندارد نام‌گذاری URLهای سایت اختصاصی جدید</h3>
+                    <p style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">ساختار تخت با پیشوند نوع صفحه، ۱۰۰٪ انگلیسی معنادار (بدون فینگلیش، بدون فارسی، بدون تاریخ و بدون اسلش انتهایی)</p>
+                  </div>
+                </div>
+                <div class="um-std-grid" id="umUrlStandardsGrid"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h3>قوانین سراسری سرور (رفع زنجیره <bdi dir="ltr">http://www</bdi> و پاک‌سازی مسیرهای وردپرس)</h3>
+                    <p style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">قوانین یک‌جهشی قابل اعمال در Nginx، Cloudflare و Next.js Middleware</p>
+                  </div>
+                </div>
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th style="width:85px;">کد</th>
+                        <th style="width:90px;">اولویت</th>
+                        <th style="width:80px;">HTTP</th>
+                        <th style="min-width:220px;">الگوی مبدأ</th>
+                        <th style="min-width:180px;">مقصد / پاسخ</th>
+                        <th>توضیح فنی</th>
+                      </tr>
+                    </thead>
+                    <tbody id="umServerRulesBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h3>مرکز دانلود یک‌کلیکی خروجی‌های مهاجرت (SEO + Developer Pack)</h3>
+                    <p style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">تمام فایل‌ها همواره با آخرین ویرایش‌های شما در این صفحه همگام و تازه تولید می‌شوند</p>
+                  </div>
+                </div>
+                <div class="um-export-grid">
+                  <a id="umCardDlXlsx" href="#" class="um-export-card" download>
+                    <div class="um-export-head"><span class="um-export-title">فایل اکسل اجرایی ۴ شیتی (.xlsx)</span><span class="um-badge emerald">تحویل فنی</span></div>
+                    <div class="um-export-desc">فقط جداول اجرایی بدون اضافه‌گویی: ریدایرکت‌های ۳۰۱/۴۱۰ (آدرس فعلی ← جدید + Encoded)، صفحات جدید، سایت‌مپ ۲۰۰ نهایی و قوانین سرور</div>
+                  </a>
+                  <a id="umCardDlDocx" href="#" class="um-export-card" download>
+                    <div class="um-export-head"><span class="um-export-title">سند اجرایی Word برای برنامه‌نویس (.docx)</span><span class="um-badge blue">سند اجرایی</span></div>
+                    <div class="um-export-desc">صفحه‌بندی افقی (A4 Landscape) بدون آمار GSC و توضیحات اضافه؛ فقط جدول URLهای فعلی و جدید، صفحات جدید و قوانین سرور</div>
+                  </a>
+                  <a id="umCardDlNginx" href="#" class="um-export-card" download>
+                    <div class="um-export-head"><span class="um-export-title">کانفیگ آماده Nginx (.conf)</span><span class="um-badge purple">سرور</span></div>
+                    <div class="um-export-desc">بلوک map آماده با پوشش همزمان مسیرهای فارسی و Percent-Encoded، اسلش انتهایی و یکسان‌سازی ۱ جهشی http/www</div>
+                  </a>
+                  <a id="umCardDlNextjs" href="#" class="um-export-card" download>
+                    <div class="um-export-head"><span class="um-export-title">فایل Next.js Redirects (.json)</span><span class="um-badge purple">فرانت‌اند</span></div>
+                    <div class="um-export-desc">آرایه آماده برای تابع redirects() در next.config.mjs به همراه فهرست مسیرهای 410 Gone</div>
+                  </a>
+                  <a id="umCardDlCsv" href="#" class="um-export-card" download>
+                    <div class="um-export-head"><span class="um-export-title">جدول جامع ریدایرکت‌ها (.csv)</span><span class="um-badge neutral">داده خام</span></div>
+                    <div class="um-export-desc">خروجی UTF-8 BOM استاندارد برای ایمپورت در ابزارهای تست (Screaming Frog) و اسکریپت‌های خودکار</div>
+                  </a>
+                  <a id="umCardDlHtaccess" href="#" class="um-export-card" download>
+                    <div class="um-export-head"><span class="um-export-title">قوانین Apache / LiteSpeed</span><span class="um-badge neutral">.htaccess</span></div>
+                    <div class="um-export-desc">قوانین RewriteRule یک‌جهشی ۳۰۱ و کد ۴۱۰ برای سرورهای مبتنی بر Apache و LiteSpeed</div>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================
+             3. UNIFIED SITE AUDIT (Pages & Articles + Technical + Tags)
+             ============================================================ -->
+        <section id="view-site_audit" class="view-section">
+          <div class="view-header">
+            <div class="view-title">
+              <h2>ممیزی جامع سایت</h2>
+              <p>ممیزی یکپارچه مقالات و صفحات (هرس و کانیبالیزیشن)، یافته‌های فنی خزش، و مدیریت تگ‌ها و ریدایرکت‌ها</p>
+            </div>
+            <div class="view-actions">
+              <a id="btnDownloadArticleAuditCsv" class="btn btn-secondary btn-sm" href="#" target="_blank">دانلود CSV ممیزی</a>
+              <button type="button" id="btnViewArticleAuditReportModal" class="btn btn-primary btn-sm">گزارش راهبردی ممیزی</button>
+            </div>
+          </div>
+
+          <!-- Unified Audit Subtab Switcher -->
+          <div class="subtab-bar" role="tablist">
+            <button type="button" class="subtab-btn audit-subtab active" data-auditsub="pages">ممیزی مقالات و صفحات</button>
+            <button type="button" class="subtab-btn audit-subtab" data-auditsub="technical">سئوی فنی و خزش</button>
+            <button type="button" class="subtab-btn audit-subtab" data-auditsub="tags">تگ‌ها و ریدایرکت‌ها</button>
+          </div>
+
+          <!-- 3.1 Pages & Articles Audit (True Blog + Commercial Pages + Technical Traps) -->
+          <div id="auditSub-pages">
+            <div class="stats-grid">
+              <div class="stat-card">
+                <div class="stat-label">مقالات واقعی وبلاگ</div>
+                <div class="stat-value" id="kpiTotalArticles">--</div>
+                <div class="stat-desc" id="kpiBlogBreakdown">در حال محاسبه...</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">صفحات غیربلاگی (تجاری/نمونه‌کار)</div>
+                <div class="stat-value" id="kpiNonBlogCount">--</div>
+                <div class="stat-desc" id="kpiNonBlogBreakdown">در حال محاسبه...</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">لندینگ‌های نیازمند تفکیک</div>
+                <div class="stat-value" id="kpiCannibalizationCount">--</div>
+                <div class="stat-desc" id="kpiCannibalizationTraffic">در حال بارگذاری...</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">تله‌های خزش و آدرس‌های مرده</div>
+                <div class="stat-value" id="kpiTechnicalCount">--</div>
+                <div class="stat-desc" id="kpiTechnicalBreakdown">جداشده از آمار مقالات</div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="mode-switch-container" id="articleAuditScopeTabs">
+                <button type="button" class="btn-mode-tab active" data-scope="TRUE_BLOG">مقالات واقعی وبلاگ (<span id="scopeCountBlog">--</span>)</button>
+                <button type="button" class="btn-mode-tab" data-scope="NON_BLOG_COMMERCIAL">صفحات تجاری و نمونه‌کار (<span id="scopeCountNonBlog">--</span>)</button>
+                <button type="button" class="btn-mode-tab" data-scope="NON_ARTICLE_TECHNICAL">تله‌های خزش فنی (<span id="scopeCountTech">--</span>)</button>
+                <button type="button" class="btn-mode-tab" data-scope="ALL">همه آدرس‌های تاریخ‌دار (<span id="scopeCountAll">--</span>)</button>
+              </div>
+              <div id="articleAuditScopeBanner" style="font-size:0.78rem; color:var(--text-muted); margin-bottom:10px;">
+                نمایش مقالات واقعی وبلاگ (صفحات تجاری و لوپ‌های فنی تفکیک شده‌اند)
+              </div>
+
+              <div class="pill-filters" id="articleAuditFilterTabs">
+                <button type="button" class="pill-filter active" data-action="ALL">همه اقدامات (<span id="tabCountAll">--</span>)</button>
+                <button type="button" class="pill-filter" data-action="KEEP_OPTIMIZE">حفظ و بهینه‌سازی (<span id="tabCountKeep">--</span>)</button>
+                <button type="button" class="pill-filter" data-action="CANNIBALIZATION_SPLIT">تفکیک به لندینگ (<span id="tabCountCannibal">--</span>)</button>
+                <button type="button" class="pill-filter" data-action="MERGE_301">ادغام ۳۰۱ (<span id="tabCountMerge">--</span>)</button>
+                <button type="button" class="pill-filter" data-action="PROTECT_REVIEW">حفاظت / بررسی (<span id="tabCountProtect">--</span>)</button>
+                <button type="button" class="pill-filter" data-action="REMOVE_410">حذف ۴۱۰ (<span id="tabCountRemove">--</span>)</button>
+                <button type="button" class="pill-filter" data-action="TECHNICAL_FIX">اصلاح فنی (<span id="tabCountTechFix">--</span>)</button>
+              </div>
+
+              <div class="filter-bar">
+                <input type="text" id="articleAuditSearchInput" class="search-input" dir="auto" placeholder="جستجو در عنوان، کوئری، آدرس یا مقصد...">
+                <span id="articleAuditCounter" style="font-size:0.78rem; color:var(--text-muted); margin-inline-start:auto;">--</span>
+              </div>
+
+              <div class="table-responsive" style="max-height:640px; overflow-y:auto;">
+                <table class="data-table" id="articleAuditTable">
+                  <thead>
+                    <tr>
+                      <th style="width:34px;">#</th>
+                      <th style="min-width:180px;">نوع صفحه، عنوان و کوئری</th>
+                      <th style="min-width:148px;">آدرس زنده</th>
+                      <th style="width:112px;">تصمیم</th>
+                      <th style="min-width:138px;">مقصد پیشنهادی</th>
+                      <th style="width:62px;">حجم</th>
+                      <th style="width:82px;">GSC</th>
+                      <th style="min-width:190px;">دلیل و چک‌های حفاظت</th>
+                    </tr>
+                  </thead>
+                  <tbody id="articleAuditTableBody">
+                    <tr><td colspan="8" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری ممیزی...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3.2 Technical Crawl Studio & Engines -->
+          <div id="auditSub-technical" class="cs-studio" style="display:none;">
+            <!-- Live Freshness & Auto-Sync Strip -->
+            <div id="csFreshnessStrip" class="cs-freshness-strip">
+              <div class="cs-freshness-items">
+                <div class="cs-fresh-pill"><span class="cs-fresh-dot cs-tone-neutral"></span><span class="cs-fresh-label">در حال بررسی همگام‌سازی زنده...</span></div>
+              </div>
+            </div>
+
+            <!-- Unified Command Bar -->
+            <div class="panel cs-command-panel">
+              <div class="panel-header cs-command-header">
+                <div>
+                  <h3>استودیوی خزش فنی و تحلیل سلامت سایت</h3>
+                  <p class="cs-header-sub">مشاهده کامل صفحات خزش‌شده، ساختار متا، ریدایرکت‌ها، گراف لینک داخلی و مقایسه اجراها</p>
+                </div>
+                <span id="crawlEngineBadge" class="cs-status-chip cs-tone-neutral">خزشگر آماده</span>
+              </div>
+
+              <div class="filter-bar cs-command-bar">
+                <select id="selectCrawlRunId" class="select-filter cs-run-select" aria-label="انتخاب اجرای خزش">
+                  <option value="">آخرین اجرای خزش</option>
+                </select>
+                <select id="selectCrawlEngine" class="select-filter" aria-label="موتور خزشگر">
+                  <option value="scrapy_seo" selected>SerpTect Scrapy Engine (پیش‌فرض)</option>
+                  <option value="siteone">SiteOne Crawler (Rust CLI)</option>
+                  <option value="siteone_browser">SiteOne Browser (CDP)</option>
+                  <option value="native">Native SafeLiveCrawler</option>
+                  <option value="screaming_frog">Screaming Frog (مرجع خارجی MCP)</option>
+                </select>
+                <select id="selectJsRender" class="select-filter" aria-label="حالت رندر جاوااسکریپت">
+                  <option value="auto" selected>JS Render: هوشمند (Auto)</option>
+                  <option value="always">JS Render: همه صفحات (Always)</option>
+                  <option value="off">JS Render: خاموش (Off)</option>
+                </select>
+                <select id="selectCrawlMaxUrls" class="select-filter" aria-label="سقف صفحات">
+                  <option value="20">۲۰ صفحه</option>
+                  <option value="50" selected>۵۰ صفحه</option>
+                  <option value="100">۱۰۰ صفحه</option>
+                  <option value="250">۲۵۰ صفحه</option>
+                  <option value="0">کل سایت</option>
+                </select>
+                <label class="cs-checkbox-label">
+                  <input type="checkbox" id="checkCrawlMockMode"> حالت آزمایشی
+                </label>
+                <button type="button" id="btnRunCrawl" class="btn btn-primary btn-sm cs-btn-icon">
+                  <svg class="cs-svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <span>اجرای خزش فنی</span>
+                </button>
+                <button type="button" id="btnCancelCrawl" class="btn btn-secondary btn-sm cs-btn-icon" style="display:none;">توقف خزش</button>
+                <button type="button" id="btnResumeCrawl" class="btn btn-secondary btn-sm cs-btn-icon" style="display:none;">ادامه خزش قبلی</button>
+              </div>
+              <div id="crawlProgressAlert" class="cs-alert cs-tone-info" style="display:none;"></div>
+            </div>
+
+            <!-- 6 KPI Cards -->
+            <div class="stats-grid cs-kpi-grid" id="techStatsGrid"></div>
+
+            <!-- Crawl Studio Tabs Panel -->
+            <div class="panel cs-workspace-panel">
+              <div class="cs-subtabs-bar" role="tablist" aria-label="بخش‌های استودیوی خزش">
+                <button type="button" class="cs-subtab-btn active" data-cstab="pages" role="tab">
+                  <span>صفحات خزش‌شده</span>
+                  <span id="csPagesTotalBadge" class="cs-tab-count cs-num">۰</span>
+                </button>
+                <button type="button" class="cs-subtab-btn" data-cstab="findings" role="tab">یافته‌ها و خطاها</button>
+                <button type="button" class="cs-subtab-btn" data-cstab="redirects" role="tab">ریدایرکت‌ها و زنجیره‌ها</button>
+                <button type="button" class="cs-subtab-btn" data-cstab="link_graph" role="tab">گراف لینک و PageRank</button>
+                <button type="button" class="cs-subtab-btn" data-cstab="history_diff" role="tab">مقایسه تاریخی (Diff)</button>
+              </div>
+
+              <!-- Subtab 1: Pages Explorer + Side Page Inspector -->
+              <div id="csTab-pages" class="cs-tab-panel">
+                <div class="filter-bar cs-pages-filters">
+                  <input id="csPagesSearchInput" type="text" class="search-input" dir="auto" placeholder="جستجو در URL، تایتل یا H1...">
+                  <select id="csPagesStatusFilter" class="select-filter" aria-label="فیلتر کد HTTP">
+                    <option value="all" selected>همه کدهای HTTP</option>
+                    <option value="2xx">۲۰۰ موفق (2xx)</option>
+                    <option value="3xx">ریدایرکت (3xx)</option>
+                    <option value="4xx">خطای کلاینت / ۴۰۴ (4xx)</option>
+                    <option value="5xx">خطای سرور / عدم پاسخ (5xx)</option>
+                  </select>
+                  <select id="csPagesIdxFilter" class="select-filter" aria-label="فیلتر ایندکس‌پذیری">
+                    <option value="all" selected>همه وضعیت‌های ایندکس</option>
+                    <option value="Indexable">ایندکس‌پذیر (Indexable)</option>
+                    <option value="Non-Indexable">غیرایندکس (Non-Indexable)</option>
+                  </select>
+                  <select id="csPagesIssueFilter" class="select-filter" aria-label="فیلتر مسئله فنی">
+                    <option value="all" selected>همه صفحات (بدون فیلتر خطا)</option>
+                    <option value="missing_h1">فاقد H1</option>
+                    <option value="missing_title">فاقد Title</option>
+                    <option value="missing_canonical">فاقد Canonical</option>
+                    <option value="missing_alt">تصویر بدون Alt</option>
+                    <option value="js_dependent">وابسته به رندر JS</option>
+                  </select>
+                </div>
+
+                <div class="cs-split-layout">
+                  <div class="cs-split-main">
+                    <div class="table-responsive cs-table-scroll">
+                      <table class="data-table cs-pages-table">
+                        <thead>
+                          <tr>
+                            <th>آدرس صفحه (URL)</th>
+                            <th>وضعیت</th>
+                            <th>ایندکس</th>
+                            <th>SEO Title</th>
+                            <th>H1 اصلی</th>
+                            <th>کلمات</th>
+                            <th>سلامت</th>
+                          </tr>
+                        </thead>
+                        <tbody id="csPagesTableBody">
+                          <tr><td colspan="7" class="cs-empty-cell">در حال بارگذاری صفحات خزش‌شده...</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <div id="csPagesPagination" class="cs-pagination"></div>
+                  </div>
+
+                  <!-- Inline / Slide-Over Page Inspector Drawer -->
+                  <aside id="csPageInspector" class="cs-inspector" hidden aria-label="بازرس جزئیات صفحه">
+                    <div class="cs-inspector-head">
+                      <h3>بازرس جزئیات صفحه</h3>
+                      <button type="button" id="csBtnCloseInspector" class="cs-icon-close" aria-label="بستن بازرس">&times;</button>
+                    </div>
+                    <div id="csInspectorBody" class="cs-inspector-body"></div>
+                  </aside>
+                </div>
+              </div>
+
+              <!-- Subtab 2: Findings Table -->
+              <div id="csTab-findings" class="cs-tab-panel" style="display:none;">
+                <div class="filter-bar">
+                  <input id="csFindingsSearchInput" type="text" class="search-input" dir="auto" placeholder="جستجو در آدرس، نوع خطا یا توضیح...">
+                  <select id="csFindingsSevFilter" class="select-filter" aria-label="شدت خطا">
+                    <option value="ALL" selected>همه شدت‌ها</option>
+                    <option value="CRITICAL">فقط بحرانی و بالا</option>
+                    <option value="WARNING">فقط هشدار (Warning)</option>
+                    <option value="INFO">فقط اطلاع‌رسانی (Info)</option>
+                  </select>
+                </div>
+                <div class="table-responsive cs-table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>آدرس صفحه (URL)</th>
+                        <th>کد HTTP</th>
+                        <th>نوع خطا</th>
+                        <th>شدت</th>
+                        <th>اقدام اصلاحی</th>
+                      </tr>
+                    </thead>
+                    <tbody id="techFindingsTableBody">
+                      <tr><td colspan="5" class="cs-empty-cell">در حال بارگذاری یافته‌های فنی...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Subtab 3: Redirect Chains & Loops -->
+              <div id="csTab-redirects" class="cs-tab-panel" style="display:none;">
+                <div id="csRedirectsContent"></div>
+              </div>
+
+              <!-- Subtab 4: Internal Link Graph & PageRank -->
+              <div id="csTab-link_graph" class="cs-tab-panel" style="display:none;">
+                <div id="csLinkGraphContent"></div>
+              </div>
+
+              <!-- Subtab 5: Historical Crawl Diff -->
+              <div id="csTab-history_diff" class="cs-tab-panel" style="display:none;">
+                <div class="filter-bar cs-diff-bar">
+                  <label class="cs-inline-label">خزش مبدا (قدیمی):</label>
+                  <select id="csDiffOldRun" class="select-filter"></select>
+                  <label class="cs-inline-label">خزش مقصد (جدید):</label>
+                  <select id="csDiffNewRun" class="select-filter"></select>
+                  <button type="button" id="csBtnCompareDiff" class="btn btn-primary btn-sm">مقایسه دو اجرا</button>
+                </div>
+                <div id="csDiffResult"></div>
+              </div>
+            </div>
+
+            <!-- Crawler Engines Health Strip -->
+            <div class="panel">
+              <div class="panel-header"><h3>وضعیت موتورها و آشکارسازهای فنی</h3></div>
+              <div id="techEnginesContent"><p class="cs-muted-note">در حال بررسی...</p></div>
+            </div>
+          </div>
+
+          <!-- 3.3 Smart Tags & 301 Redirects -->
+          <div id="auditSub-tags" style="display:none;">
+            <div class="panel">
+              <div class="panel-header cs-tags-header">
+                <div>
+                  <h3>ممیزی هوشمند برچسب‌ها (<bdi dir="ltr">/tag/</bdi>) و برنامه ریدایرکت ۳۰۱</h3>
+                  <div class="cs-tags-subline">
+                    <p id="tagUrlsSummaryText" class="cs-tags-summary">در حال بارگذاری...</p>
+                    <span id="tagsLastVerifiedText" class="cs-pill cs-tone-neutral">در حال بررسی...</span>
+                  </div>
+                </div>
+                <div class="view-actions cs-tags-actions">
+                  <button type="button" id="btnSyncTagsLive" class="btn btn-primary btn-sm cs-btn-icon">
+                    <svg class="cs-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                    <span>بروزرسانی زنده از سرور</span>
+                  </button>
+                  <button type="button" id="btnCopyUrgentRedirect" class="btn btn-secondary btn-sm">۴۰۴ فوری</button>
+                  <button type="button" id="btnCopyPendingDelete" class="btn btn-secondary btn-sm">باقی‌مانده حذف</button>
+                  <button type="button" id="btnCopyHtaccessRules" class="btn btn-secondary btn-sm">کپی قوانین .htaccess</button>
+                  <button type="button" id="btnExportTagUrlsCsv" class="btn btn-secondary btn-sm">دانلود CSV</button>
+                  <button type="button" id="btnCopyTagUrls" class="btn btn-secondary btn-sm">کپی آدرس‌ها</button>
+                </div>
+              </div>
+
+              <div id="tagStatsSummaryGrid" class="stats-grid cs-tags-stats"></div>
+
+              <div class="filter-bar">
+                <input id="tagUrlsSearchInput" type="text" class="search-input" dir="auto" placeholder="جستجو در آدرس تگ، کوئری یا مقصد...">
+                <select id="tagUrlsActionFilter" class="select-filter">
+                  <option value="active_only" selected>برچسب‌های نیازمند بررسی / ریدایرکت</option>
+                  <option value="pending_delete">باقی‌مانده برای حذف</option>
+                  <option value="301_REDIRECT">فقط ریدایرکت ۳۰۱ نهایی</option>
+                  <option value="urgent_redirect">ریدایرکت فوری (۴۰۴)</option>
+                  <option value="redirected_301">ریدایرکت فعال (۳۰۱)</option>
+                  <option value="deleted_success">حذف‌شده قطعی (۴۰۴)</option>
+                  <option value="all">همه برچسب‌ها</option>
+                </select>
+                <select id="tagUrlsTypeFilter" class="select-filter">
+                  <option value="all">همه انواع</option>
+                  <option value="base">تگ اصلی</option>
+                  <option value="paginated">صفحه‌بندی</option>
+                </select>
+                <select id="tagUrlsSortSelect" class="select-filter">
+                  <option value="pending_first">اولویت حذف و اقدام فوری</option>
+                  <option value="recent_3m_desc">ایمپرشن ۳ ماهه</option>
+                  <option value="equity_desc">ایمپرشن ۱۶ ماهه</option>
+                  <option value="clicks_desc">کلیک GSC</option>
+                </select>
+              </div>
+
+              <div class="table-responsive cs-table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width:40px;">#</th>
+                      <th>آدرس برچسب</th>
+                      <th>وضعیت زنده سرور</th>
+                      <th>شرط ریدایرکت</th>
+                      <th>کوئری رتبه‌دار</th>
+                      <th>آمار GSC</th>
+                      <th>اقدام</th>
+                      <th>مقصد ۳۰۱</th>
+                    </tr>
+                  </thead>
+                  <tbody id="techTagUrlsTableBody">
+                    <tr><td colspan="8" class="cs-empty-cell">در حال بارگذاری...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================
+             3.5 CONTENT BRIEFS HUB (Categorized + Inline Reader + Writer DOCX)
+             ============================================================ -->
+        <section id="view-content_briefs" class="view-section">
+          <div class="view-header">
+            <div class="view-title">
+              <h2>بریف محتوایی</h2>
+              <p>بریف‌های تخصصی تولید و به‌روزرسانی مقالات (استاندارد v3.0) و بریف‌های خلاصه و تراکنشی نویسنده برای لندینگ‌ها و برندها (استاندارد landing-2.1) با خروجی اختصاصی Word</p>
+            </div>
+            <div class="view-actions">
+              <button type="button" id="btnDownloadAllBriefsZip" class="btn btn-secondary btn-sm" disabled title="دانلود تمام فایل‌های Word بریف‌های همه دسته‌ها در یک فایل ZIP">دانلود همه بریف‌ها (ZIP)</button>
+              <span id="briefsTotalBadge" class="badge-status active">۰ بریف</span>
+              <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <!-- Category Switcher Tabs (Articles, Devices, Brands, Device+Brand, Landings) -->
+            <div class="mode-switch-container" id="briefCategoryTabs" role="tablist" aria-label="دسته‌بندی صفحات بریف محتوایی">
+              <button type="button" class="btn-mode-tab active" data-briefcat="articles">مقالات و وبلاگ (<span id="briefCatCount-articles">۰</span>)</button>
+              <button type="button" class="btn-mode-tab" data-briefcat="devices">دستگاه‌ها و خدمات اصلی (<span id="briefCatCount-devices">۰</span>)</button>
+              <button type="button" class="btn-mode-tab" data-briefcat="brands">صفحات برندها (<span id="briefCatCount-brands">۰</span>)</button>
+              <button type="button" class="btn-mode-tab" data-briefcat="device_brands">دستگاه + برند (<span id="briefCatCount-device_brands">۰</span>)</button>
+              <button type="button" class="btn-mode-tab" data-briefcat="landings">سایر صفحات فرود (<span id="briefCatCount-landings">۰</span>)</button>
+            </div>
+
+            <div class="filter-bar" id="briefsFilterBar">
+              <input type="text" id="briefSearchInput" class="search-input" dir="auto" placeholder="جستجو در عنوان بریف، کلمه کلیدی یا آدرس صفحه...">
+              <span id="briefCategoryDesc" style="font-size:0.8rem; color:var(--text-muted); margin-inline-start:auto;">بریف نوشتن و به‌روزرسانی مقالات آموزشی و عیب‌یابی وبلاگ</span>
+              <button type="button" id="btnDownloadCategoryBriefsZip" class="btn btn-primary btn-sm" disabled title="دانلود کلی فایل‌های Word همین دسته در یک فایل ZIP">دانلود کلی این دسته (ZIP)</button>
+            </div>
+
+            <!-- Brief List / Empty State Container -->
+            <div id="briefsListContainer">
+              <div class="brief-empty-state">در حال بارگذاری بریف‌های محتوایی...</div>
+            </div>
+          </div>
+
+          <!-- Inline Brief Reader & Writer DOCX Export Workspace -->
+          <div id="briefInlineReader" class="panel brief-reader-shell" style="display:none;">
+            <div class="brief-reader-topbar">
+              <div class="brief-reader-title-wrap">
+                <div class="brief-reader-badges" id="briefReaderBadges"></div>
+                <h3 id="briefReaderTitle">عنوان بریف</h3>
+                <div class="brief-reader-url-row">
+                  <a id="briefReaderUrl" href="#" target="_blank" rel="noopener noreferrer" class="link-external" dir="ltr"></a>
+                </div>
+              </div>
+              <div class="brief-reader-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnCopyWriterBriefText">کپی متن نویسنده</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnGenerateDownloadDocx">ساخت و دانلود فایل Word نویسنده (.docx)</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnCloseBriefReader">بستن ×</button>
+              </div>
+            </div>
+
+            <div class="brief-reader-toolbar">
+              <div class="subtab-bar" id="briefViewModeTabs" role="tablist" aria-label="حالت نمایش بریف" style="margin-bottom:0;">
+                <button type="button" class="subtab-btn brief-mode-btn active" data-bmode="seo">تحلیل سئو و آمار (بخش ۱)</button>
+                <button type="button" class="subtab-btn brief-mode-btn" data-bmode="writer">بریف مخصوص نویسنده (بخش ۲)</button>
+                <button type="button" class="subtab-btn brief-mode-btn" data-bmode="full">نمای کامل (بخش ۱ + ۲)</button>
+              </div>
+              <span id="briefDocxStatusBadge" class="badge-status" style="margin-inline-start:auto;">آماده تولید فایل Word</span>
+            </div>
+
+            <div id="briefReaderContent" class="brief-reader-content"></div>
+          </div>
+        </section>
+
+        <!-- ============================================================
+             4. COMPETITORS & BM25 BRIEF
+             ============================================================ -->
+        <section id="view-competitors" class="view-section">
+          <div class="view-header">
+            <div class="view-title">
+              <h2>رقبا و تولید بریف محتوا</h2>
+              <p>مقایسه رقبای بازار و استخراج واژگان کلیدی اجباری بریف با الگوریتم BM25s</p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header"><h3>استخراج زنده بریف رقبا (BM25s)</h3></div>
+            <div class="filter-bar">
+              <input type="text" id="bm25KeywordInput" class="search-input" dir="auto" placeholder="عبارت کلیدی مورد نظر (مثال: تعمیر مایکروفر در اصفهان)...">
+              <button type="button" class="btn btn-primary" id="btnExtractBM25">تحلیل رقبا و تولید بریف</button>
+            </div>
+            <div id="bm25ResultsContainer" style="display:none; margin-top:14px;"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header"><h3>ماتریس رقبای اصلی</h3></div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>نام رقیب</th>
+                    <th>دامنه</th>
+                    <th>نوع</th>
+                    <th>حوزه</th>
+                    <th>نقاط قوت</th>
+                    <th>شکاف‌ها</th>
+                    <th>فرصت ما</th>
+                  </tr>
+                </thead>
+                <tbody id="competitorsTableBody">
+                  <tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================
+             5. WORKBOARD & DELIVERABLES (Reports + Tasks)
+             ============================================================ -->
+        <section id="view-workboard_reports" class="view-section">
+          <div class="view-header">
+            <div class="view-title">
+              <h2>کارها و گزارش‌های تحویلی</h2>
+              <p>دسترسی سریع به فایل‌های اکسل و اسناد تحویلی کارفرما در کنار میز کار تسک‌های سئو</p>
+            </div>
+            <div class="view-actions">
+              <span id="workboardSummaryPill" class="badge-status active">پیشرفت: ۰٪</span>
+              <button type="button" class="btn btn-primary btn-sm" id="wbBtnNewTask">+ تسک جدید</button>
+            </div>
+          </div>
+
+          <div class="subtab-bar" role="tablist">
+            <button type="button" class="subtab-btn wr-subtab active" data-wrsub="reports">گزارش‌ها و فایل‌های تحویلی</button>
+            <button type="button" class="subtab-btn wr-subtab" data-wrsub="workboard">میز کار و تسک‌ها</button>
+          </div>
+
+          <!-- 5.1 Reports & Deliverables -->
+          <div id="wrSub-reports">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3>گزارش ماهانه رسمی کارفرما (آبان ۱۴۰۵)</h3>
+                  <p style="font-size:0.8rem; color:var(--text-muted); margin-top:3px;">گزارش عملکرد سرچ کنسول، پالایش برچسب‌ها و خروجی آماده چاپ PDF</p>
+                </div>
+                <div class="view-actions">
+                  <a id="btnDownloadMonthlyHtml" href="/api/v1/projects/demo_tenant/reports/download?filename=monthly_seo_report.html" target="_blank" class="btn btn-primary btn-sm">مشاهده و چاپ PDF</a>
+                  <a id="btnDownloadMonthlyMd" href="/api/v1/projects/demo_tenant/reports/download?filename=monthly_seo_report.md" download class="btn btn-secondary btn-sm">دانلود Markdown</a>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h3>همه فایل‌های خروجی و گزارش‌ها</h3>
+                <div class="pill-filters" id="reportsTypeFilter" style="margin-bottom:0;">
+                  <button type="button" class="pill-filter active" data-rtype="ALL">همه فایل‌ها</button>
+                  <button type="button" class="pill-filter" data-rtype="XLSX">فایل‌های اکسل</button>
+                  <button type="button" class="pill-filter" data-rtype="MD">گزارش‌ها و استراتژی</button>
+                  <button type="button" class="pill-filter" data-rtype="CSV">داده‌های CSV</button>
+                </div>
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>نام فایل</th>
+                      <th>فرمت</th>
+                      <th>حجم</th>
+                      <th>آخرین ویرایش</th>
+                      <th>عملیات</th>
+                    </tr>
+                  </thead>
+                  <tbody id="reportsTableBody">
+                    <tr><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری گزارش‌ها...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5.2 Workboard v2 -->
+          <div id="wrSub-workboard" style="display:none;">
+            <div class="stats-grid" id="workboardStatsGrid"></div>
+
+            <div class="panel wb-toolbar-panel">
+              <div class="wb-toolbar">
+                <input type="text" id="wbSearchInput" class="wb-input" dir="auto" placeholder="جستجو در عنوان، شناسه یا URL تسک...">
+                <select id="wbFilterStatus" class="wb-select">
+                  <option value="">همه وضعیت‌ها</option>
+                  <option value="BACKLOG">Backlog</option>
+                  <option value="READY">Ready</option>
+                  <option value="IN_PROGRESS">در حال اقدام</option>
+                  <option value="IN_REVIEW">بازبینی</option>
+                  <option value="BLOCKED">مسدود</option>
+                  <option value="COMPLETED">تکمیل شده</option>
+                </select>
+                <select id="wbFilterPriority" class="wb-select">
+                  <option value="">همه اولویت‌ها</option>
+                  <option value="CRITICAL">فوری</option>
+                  <option value="HIGH">بالا</option>
+                  <option value="MEDIUM">متوسط</option>
+                  <option value="LOW">پایین</option>
+                </select>
+                <select id="wbFilterCategory" class="wb-select"><option value="">همه دسته‌ها</option></select>
+                <select id="wbFilterOwner" class="wb-select"><option value="">همه مسئولین</option></select>
+                <select id="wbSortBy" class="wb-select">
+                  <option value="score">بالاترین امتیاز</option>
+                  <option value="priority">اولویت</option>
+                  <option value="due_date">ددلاین</option>
+                </select>
+                <select id="wbPageSize" class="wb-select" style="max-width:105px;">
+                  <option value="25">۲۵ ردیف</option>
+                  <option value="50" selected>۵۰ ردیف</option>
+                </select>
+                <label class="wb-overdue-chk"><input type="checkbox" id="wbFilterOverdue"> عقب‌افتاده‌ها</label>
+                <div class="wb-view-switch">
+                  <button type="button" class="btn btn-primary btn-sm" id="wbModeListBtn">جدول</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="wbModeKanbanBtn">کانبان</button>
+                </div>
+              </div>
+
+              <div id="wbBulkBar" class="wb-bulk-bar" style="display:none;">
+                <strong id="wbBulkCount">۰ تسک انتخاب‌شده</strong>
+                <select id="wbBulkStatus" class="wb-select"><option value="">وضعیت...</option><option value="READY">READY</option><option value="IN_PROGRESS">IN_PROGRESS</option><option value="COMPLETED">COMPLETED</option></select>
+                <select id="wbBulkPriority" class="wb-select"><option value="">اولویت...</option><option value="HIGH">HIGH</option><option value="MEDIUM">MEDIUM</option></select>
+                <input type="text" id="wbBulkOwner" class="wb-input" style="max-width:130px;" placeholder="مسئول">
+                <input type="date" id="wbBulkDue" class="wb-input" style="max-width:150px;">
+                <button type="button" class="btn btn-primary btn-sm" id="wbBtnBulkApply">اعمال</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="wbBtnBulkClear">لغو</button>
+              </div>
+            </div>
+
+            <div class="panel" id="wbListViewWrap">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width:32px;"><input type="checkbox" id="wbSelectAll"></th>
+                      <th>عنوان تسک</th>
+                      <th>دسته</th>
+                      <th>اولویت</th>
+                      <th>امتیاز</th>
+                      <th>وضعیت</th>
+                      <th>مسئول</th>
+                      <th>ددلاین</th>
+                      <th>عملیات</th>
+                    </tr>
+                  </thead>
+                  <tbody id="wbTableBody">
+                    <tr><td colspan="9" style="text-align:center; padding:24px; color:var(--text-muted);">در حال بارگذاری...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel" id="wbKanbanViewWrap" style="display:none;">
+              <div class="kanban-grid">
+                <div class="kanban-col"><div class="kanban-col-header"><span>صف شروع</span><span class="kanban-count-badge" id="kanbanCount-backlog">0</span></div><div id="kanbanCards-backlog"></div></div>
+                <div class="kanban-col"><div class="kanban-col-header"><span>آماده اجرا</span><span class="kanban-count-badge" id="kanbanCount-ready">0</span></div><div id="kanbanCards-ready"></div></div>
+                <div class="kanban-col"><div class="kanban-col-header"><span>در حال اقدام</span><span class="kanban-count-badge" id="kanbanCount-in_progress">0</span></div><div id="kanbanCards-in_progress"></div></div>
+                <div class="kanban-col"><div class="kanban-col-header"><span>بازبینی</span><span class="kanban-count-badge" id="kanbanCount-in_review">0</span></div><div id="kanbanCards-in_review"></div></div>
+                <div class="kanban-col"><div class="kanban-col-header"><span>مسدود</span><span class="kanban-count-badge" id="kanbanCount-blocked">0</span></div><div id="kanbanCards-blocked"></div></div>
+                <div class="kanban-col"><div class="kanban-col-header"><span>تکمیل شده</span><span class="kanban-count-badge" id="kanbanCount-completed">0</span></div><div id="kanbanCards-completed"></div></div>
+              </div>
+            </div>
+
+            <div id="wbPagination" style="margin-top:12px; display:flex; justify-content:space-between; align-items:center;"></div>
+          </div>
+        </section>
+
+        <!-- ============================================================
+             6. SETTINGS & ADMIN HUB (Quietly houses Projects, Drive, Reviews, System)
+             ============================================================ -->
+        <section id="view-settings_hub" class="view-section">
+          <div class="view-header">
+            <div class="view-title">
+              <h2>تنظیمات و مدیریت سیستم</h2>
+              <p>مدیریت پروژه‌ها، همگام‌سازی Google Drive، مرکز تأییدها و لاگ‌های فنی</p>
+            </div>
+            <div class="view-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btnCreateProjectModal">+ ثبت پروژه جدید</button>
+            </div>
+          </div>
+
+          <div class="subtab-bar" role="tablist">
+            <button type="button" class="subtab-btn settings-subtab active" data-setsub="projects">پروژه‌ها</button>
+            <button type="button" class="subtab-btn settings-subtab" data-setsub="gdrive">آرشیو Google Drive</button>
+            <button type="button" class="subtab-btn settings-subtab" data-setsub="approvals">مرکز تأییدها</button>
+            <button type="button" class="subtab-btn settings-subtab" data-setsub="system">لاگ و وضعیت سیستم</button>
+          </div>
+
+          <!-- 6.1 Projects -->
+          <div id="setSub-projects" class="panel">
+            <div class="panel-header"><h3>فهرست پروژه‌های فعال (<span id="projectsCount">0</span>)</h3></div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>نام برند</th>
+                    <th>شناسه</th>
+                    <th>دامنه</th>
+                    <th>وضعیت</th>
+                    <th>مرحله</th>
+                    <th>تاریخ ثبت</th>
+                    <th>عملیات</th>
+                  </tr>
+                </thead>
+                <tbody id="projectsTableBody">
+                  <tr><td colspan="7" style="text-align:center; padding:20px;">در حال بارگذاری...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 6.2 Google Drive -->
+          <div id="setSub-gdrive" style="display:none;">
+            <div class="stats-grid">
+              <div class="stat-card"><div class="stat-label">فایل‌های آماده همگام‌سازی</div><div class="stat-value" id="gdriveTotalFiles">0</div></div>
+              <div class="stat-card"><div class="stat-label">فایل‌های همگام‌شده</div><div class="stat-value" id="gdriveSyncedFiles">0</div></div>
+              <div class="stat-card"><div class="stat-label">ساختار پوشه‌ها</div><div class="stat-value">۹ پوشه</div></div>
+              <div class="stat-card"><div class="stat-label">وضعیت اتصال</div><div class="stat-value" id="gdriveStatusPill" style="font-size:0.95rem;">متصل</div></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header"><h3>پوشه‌های استاندارد گوگل درایو</h3></div>
+              <div class="drive-folders-grid" id="driveFoldersContainer">
+                <p style="color:var(--text-muted); font-size:0.84rem;">در حال بارگذاری...</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6.3 Review & Approvals -->
+          <div id="setSub-approvals" style="display:none;">
+            <div class="panel">
+              <div class="panel-header">
+                <h3>موارد منتظر بررسی و تأیید</h3>
+                <span id="reviewCenterSummaryPill" class="badge-status">۰ مورد</span>
+              </div>
+              <div id="reviewCardsContainer"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header"><h3>تاریخچه بازخوردها</h3></div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead><tr><th>زمان</th><th>تصمیم</th><th>بازخورد</th><th>اقدام</th><th>فایل‌ها</th></tr></thead>
+                  <tbody id="feedbackHistoryTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-header"><h3>صف درخواست‌های حساس</h3></div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead><tr><th>توکن</th><th>پروژه</th><th>نوع اقدام</th><th>وضعیت</th><th>زمان</th><th>تصمیم‌گیرنده</th><th>عملیات</th></tr></thead>
+                  <tbody id="approvalsTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6.4 System & Logs -->
+          <div id="setSub-system" style="display:none;">
+            <div class="panel">
+              <div class="panel-header"><h3>وضعیت زیرساخت و دیتابیس</h3></div>
+              <div id="systemHealthViewBody"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header"><h3>تاریخچه تغییرات سیستم</h3></div>
+              <div id="logsViewBody"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header"><h3>عملیات AI و MCP</h3></div>
+              <div id="aiOpsViewBody"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================
+             7. GOOGLE SEARCH CONSOLE ANALYTICS (Expandable Workspace)
+             ============================================================ -->
+        <section id="view-search_console" class="view-section">
+          <div class="view-header">
+            <div class="view-title">
+              <h2 id="gscMainHeading">سرچ کنسول — نمای کلی</h2>
+              <p id="gscHeaderFreshness">بر پایه داده رسمی سرچ کنسول و کش محلی SQLite</p>
+            </div>
+            <div class="view-actions">
+              <span id="gscHeaderConnBadge" class="badge-status active">سرچ کنسول وصل است</span>
+              <span id="gscHeaderPropUrl" class="gsc-prop-pill"></span>
+              <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
+              <button type="button" class="btn btn-primary btn-sm" id="gscSyncNowBtn">همگام‌سازی زنده</button>
+            </div>
+          </div>
+
+          <div class="gsc-control-strip">
+            <form id="gscQuickExploreForm" class="gsc-quick-explore">
+              <input type="text" id="gscQuickExploreInput" class="search-input" dir="auto" placeholder="کلمه کلیدی، آدرس صفحه یا پوشه را برای بررسی در کاوشگر بنویسید...">
+              <button type="submit" class="btn btn-secondary btn-sm">بررسی</button>
+            </form>
+
+            <div class="gsc-period-pills" role="group" aria-label="بازه زمانی سرچ کنسول">
+              <button type="button" class="pill-filter gsc-period-pill" data-days="7">۷ روز</button>
+              <button type="button" class="pill-filter gsc-period-pill active" data-days="14">۱۴ روز</button>
+              <button type="button" class="pill-filter gsc-period-pill" data-days="28">۲۸ روز</button>
+              <button type="button" class="pill-filter gsc-period-pill" data-days="90">۹۰ روز</button>
+            </div>
+          </div>
+
+          <div id="gscContentStage"></div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MODALS & SLIDE-OVER DRAWERS
+       ============================================================ -->
+
+  <!-- Command Palette (Ctrl+K) -->
+  <div class="modal-overlay" id="commandPaletteModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>پرش سریع در پنل</h3>
+        <button type="button" class="modal-close" data-close="commandPaletteModal" aria-label="بستن">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="text" id="cmdPaletteInput" class="form-control" dir="auto" placeholder="نام بخش یا عملیات را تایپ کنید (مثلاً: برندها، ممیزی، تگ‌ها، تم تیره)...">
+        <div class="cmd-list" id="cmdPaletteList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-Over Page Inspector Drawer (21 Fields + Keywords) -->
+  <div class="modal-overlay" id="mappingInspectModal">
+    <div class="modal-box large">
+      <div class="modal-header">
+        <div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <code id="modalPageId" style="font-size:0.85rem; font-weight:700; color:var(--accent-primary);">PG-000</code>
+            <span id="modalPageTypeBadge" class="badge-page-type landing">لندینگ</span>
+            <span id="modalPageActionBadge" class="badge-status active">OPTIMIZE</span>
+          </div>
+          <h3 id="modalPageTitle" style="margin-top:4px;">نام صفحه هدف</h3>
+        </div>
+        <button type="button" class="modal-close" data-close="mappingInspectModal" aria-label="بستن">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-subtabs">
+          <button type="button" class="modal-subtab active" data-modtab="keywords" id="btnModTabKeywords">کلمات کلیدی صفحه (<span id="modalKwCount">0</span>)</button>
+          <button type="button" class="modal-subtab" data-modtab="architecture" id="btnModTabArchitecture">شناسنامه ۲۱ فیلدی معماری</button>
+        </div>
+        <div id="modView-keywords" class="mod-tab-view">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>کلمه کلیدی</th>
+                  <th>نقش</th>
+                  <th>قصد</th>
+                  <th>حجم</th>
+                  <th>GSC</th>
+                  <th>شواهد</th>
+                  <th>دلیل</th>
+                  <th>بانک</th>
+                </tr>
+              </thead>
+              <tbody id="modalAssignedKwBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="modView-architecture" class="mod-tab-view" style="display:none;">
+          <div class="inspect-21-grid" id="inspect21GridContent"></div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <div style="font-size:0.78rem; color:var(--text-muted);" id="modalFooterInfo">URL هدف: <span id="modalProposedUrlText"></span></div>
+        <button type="button" class="btn btn-secondary btn-sm" data-close="mappingInspectModal">بستن</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Project Modal -->
+  <div class="modal-overlay" id="newProjectModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>ثبت پروژه سئوی جدید</h3>
+        <button type="button" class="modal-close" data-close="newProjectModal" aria-label="بستن">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group"><label>شناسه انگلیسی (Slug)</label><input type="text" id="npSlug" class="form-control" dir="ltr" placeholder="example_ir"></div>
+        <div class="form-group"><label>نام برند به فارسی</label><input type="text" id="npBrand" class="form-control" placeholder="نام برند"></div>
+        <div class="form-group"><label>دامنه اصلی</label><input type="text" id="npDomain" class="form-control" dir="ltr" placeholder="https://example.ir"></div>
+        <div class="form-group"><label>عنوان پروژه</label><input type="text" id="npName" class="form-control" placeholder="پروژه سئو"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-close="newProjectModal">انصراف</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnSubmitNewProject">ایجاد پروژه</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report Viewer Modal -->
+  <div class="modal-overlay" id="reportViewerModal">
+    <div class="modal-box large">
+      <div class="modal-header">
+        <h3 id="reportViewerTitle">مشاهده گزارش</h3>
+        <button type="button" class="modal-close" data-close="reportViewerModal" aria-label="بستن">&times;</button>
+      </div>
+      <div class="modal-body"><div id="reportViewerContent" class="markdown-body">در حال بارگذاری...</div></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-close="reportViewerModal">بستن</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnCopyReport">کپی متن</button>
+        <a class="btn btn-secondary btn-sm" id="btnDownloadReportModal" href="#" download>دانلود فایل</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Article Audit Report Modal -->
+  <div class="modal-overlay" id="articleAuditReportModal">
+    <div class="modal-box large">
+      <div class="modal-header">
+        <h3>سند راهبردی ممیزی مقالات و هرس صفحات</h3>
+        <button type="button" class="modal-close" id="btnCloseArticleAuditReportModal" data-close="articleAuditReportModal" aria-label="بستن">&times;</button>
+      </div>
+      <div class="modal-body"><div id="articleAuditReportContent" class="markdown-body">در حال بارگذاری...</div></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnCloseArticleAuditReportModalBtn" data-close="articleAuditReportModal">بستن</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cannibalization Modal -->
+  <div class="modal-overlay" id="cannibalizationModal">
+    <div class="modal-box large">
+      <div class="modal-header">
+        <h3>هشدارهای تداخل کلمات کلیدی (Cannibalization)</h3>
+        <button type="button" class="modal-close" data-close="cannibalizationModal" aria-label="بستن">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead><tr><th>آدرس صفحه</th><th>تعداد تداخل</th><th>کلمات رقیب</th><th>ریسک</th><th>راهکار</th></tr></thead>
+            <tbody id="cannibalizationTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary btn-sm" data-close="cannibalizationModal">بستن</button></div>
+    </div>
+  </div>
+
+  <!-- Approval, Review & Drive Sync Modals (preserved for Settings Hub) -->
+  <div class="modal-overlay" id="approvalModal">
+    <div class="modal-box">
+      <div class="modal-header"><h3>بررسی اقدام حساس</h3><button type="button" class="modal-close" data-close="approvalModal" aria-label="بستن">&times;</button></div>
+      <div class="modal-body">
+        <div class="form-group"><label>توکن</label><input type="text" id="apprModalToken" class="form-control" readonly></div>
+        <div class="form-group"><label>اقدام</label><input type="text" id="apprModalAction" class="form-control" readonly></div>
+        <div class="form-group"><label>جزئیات</label><pre id="apprModalPayload" style="background:var(--bg-subtle); padding:10px; border-radius:6px; font-size:0.78rem; overflow:auto; max-height:180px;"></pre></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger btn-sm" id="btnRejectApproval">رد</button>
+        <button type="button" class="btn btn-success btn-sm" id="btnApproveApproval">تأیید</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="reviewActionModal">
+    <div class="modal-box">
+      <div class="modal-header"><h3 id="ramTitle">ثبت بازخورد</h3><button type="button" class="modal-close" data-close="reviewActionModal" aria-label="بستن">&times;</button></div>
+      <div class="modal-body">
+        <input type="hidden" id="ramItemId"><input type="hidden" id="ramItemType"><input type="hidden" id="ramDecision">
+        <div class="form-group"><label>مورد بررسی</label><input type="text" id="ramItemName" class="form-control" readonly></div>
+        <div class="form-group"><label>تصمیم</label><div id="ramDecisionBadge" class="badge-status active"></div></div>
+        <div class="form-group"><label>توضیحات</label><textarea id="ramFeedbackNotes" class="form-control" rows="4"></textarea></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-close="reviewActionModal">انصراف</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnSubmitReviewAction">ثبت نهایی</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="driveSyncConfirmModal">
+    <div class="modal-box">
+      <div class="modal-header"><h3>تأیید همگام‌سازی Google Drive</h3><button type="button" class="modal-close" data-close="driveSyncConfirmModal" aria-label="بستن">&times;</button></div>
+      <div class="modal-body">
+        <input type="hidden" id="dscItemId"><input type="hidden" id="dscRelPath">
+        <div class="form-group"><label>مسیر فایل</label><code id="dscPathDisplay" style="display:block; padding:8px; background:var(--bg-subtle); border-radius:6px; font-size:0.8rem;"></code></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-close="driveSyncConfirmModal">انصراف</button>
+        <button type="button" class="btn btn-success btn-sm" id="btnConfirmDriveSync">تأیید همگام‌سازی</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Workboard Modals -->
+  <div class="modal-overlay" id="wbCreateTaskModal">
+    <div class="modal-box large">
+      <div class="modal-header"><h3>ایجاد تسک جدید سئو</h3><button type="button" class="modal-close" data-close="wbCreateTaskModal" aria-label="بستن">&times;</button></div>
+      <div class="modal-body wb-form-grid">
+        <div class="wb-field wb-span-2"><label>عنوان تسک *</label><input type="text" id="wbNewTitle" class="wb-input"></div>
+        <div class="wb-field wb-span-2"><label>توضیحات</label><textarea id="wbNewDesc" class="wb-input" rows="3"></textarea></div>
+        <div class="wb-field"><label>دسته</label><select id="wbNewCategory" class="wb-select"><option value="TECHNICAL_SEO">TECHNICAL_SEO</option><option value="ARCHITECTURE">ARCHITECTURE</option><option value="ON_PAGE_SEO">ON_PAGE_SEO</option><option value="KEYWORD_TARGETING">KEYWORD_TARGETING</option><option value="COMMERCIAL_CONTENT">COMMERCIAL_CONTENT</option><option value="LOCAL_SEO">LOCAL_SEO</option><option value="REPORTING">REPORTING</option></select></div>
+        <div class="wb-field"><label>اولویت</label><select id="wbNewPriority" class="wb-select"><option value="CRITICAL">CRITICAL</option><option value="HIGH">HIGH</option><option value="MEDIUM" selected>MEDIUM</option><option value="LOW">LOW</option></select></div>
+        <div class="wb-field"><label>مسئول</label><input type="text" id="wbNewOwner" class="wb-input" value="UNASSIGNED"></div>
+        <div class="wb-field"><label>ددلاین</label><input type="date" id="wbNewDueDate" class="wb-input"></div>
+        <div class="wb-field"><label>Impact</label><input type="number" id="wbNewImpact" class="wb-input" min="1" max="5" value="3"></div>
+        <div class="wb-field"><label>Effort</label><input type="number" id="wbNewEffort" class="wb-input" min="1" max="5" value="3"></div>
+        <div class="wb-field"><label>Confidence</label><input type="number" id="wbNewConfidence" class="wb-input" min="1" max="5" value="4"></div>
+        <div class="wb-field"><label>Urgency</label><input type="number" id="wbNewUrgency" class="wb-input" min="1" max="5" value="3"></div>
+        <div class="wb-field wb-span-2"><label>URLهای مرتبط</label><textarea id="wbNewUrls" class="wb-input" rows="2"></textarea></div>
+        <div class="wb-field wb-span-2"><label>کلمات کلیدی مرتبط</label><input type="text" id="wbNewKeywords" class="wb-input"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-close="wbCreateTaskModal">انصراف</button>
+        <button type="button" class="btn btn-primary btn-sm" id="wbBtnSubmitNew">ذخیره تسک</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="wbTaskDetailModal">
+    <div class="modal-box large">
+      <div class="modal-header">
+        <div><h3>جزئیات تسک</h3><div id="wbDetailId" style="font-size:0.76rem; color:var(--text-muted);"></div></div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="btn btn-secondary btn-sm" id="wbBtnCopyDeepLink">کپی لینک</button>
+          <button type="button" class="btn btn-primary btn-sm" id="wbBtnDetailHita">ارسال به HITA</button>
+          <button type="button" class="modal-close" data-close="wbTaskDetailModal" aria-label="بستن">&times;</button>
+        </div>
+      </div>
+      <div class="modal-body wb-form-grid">
+        <div class="wb-field wb-span-2"><label>عنوان</label><input type="text" id="wbDetailTitle" class="wb-input"></div>
+        <div class="wb-field wb-span-2"><label>توضیحات</label><textarea id="wbDetailDesc" class="wb-input" rows="3"></textarea></div>
+        <div class="wb-field"><label>وضعیت</label><select id="wbDetailStatus" class="wb-select"><option value="BACKLOG">BACKLOG</option><option value="READY">READY</option><option value="IN_PROGRESS">IN_PROGRESS</option><option value="IN_REVIEW">IN_REVIEW</option><option value="BLOCKED">BLOCKED</option><option value="COMPLETED">COMPLETED</option></select></div>
+        <div class="wb-field"><label>اولویت</label><select id="wbDetailPriority" class="wb-select"><option value="CRITICAL">CRITICAL</option><option value="HIGH">HIGH</option><option value="MEDIUM">MEDIUM</option><option value="LOW">LOW</option></select></div>
+        <div class="wb-field"><label>دسته</label><input type="text" id="wbDetailCategory" class="wb-input"></div>
+        <div class="wb-field"><label>مسئول</label><input type="text" id="wbDetailOwner" class="wb-input"></div>
+        <div class="wb-field"><label>ددلاین</label><input type="date" id="wbDetailDueDate" class="wb-input"></div>
+        <div class="wb-field"><label>منبع</label><input type="text" id="wbDetailFinding" class="wb-input"></div>
+        <div class="wb-field"><label>Impact</label><input type="number" id="wbDetailImpact" class="wb-input" min="1" max="5"></div>
+        <div class="wb-field"><label>Effort</label><input type="number" id="wbDetailEffort" class="wb-input" min="1" max="5"></div>
+        <div class="wb-field"><label>Confidence</label><input type="number" id="wbDetailConfidence" class="wb-input" min="1" max="5"></div>
+        <div class="wb-field"><label>Urgency</label><input type="number" id="wbDetailUrgency" class="wb-input" min="1" max="5"></div>
+        <div class="wb-field wb-span-2"><label>URLهای مرتبط</label><textarea id="wbDetailUrls" class="wb-input" rows="2"></textarea></div>
+        <div class="wb-field wb-span-2"><label>کلمات کلیدی مرتبط</label><input type="text" id="wbDetailKeywords" class="wb-input"></div>
+        <div class="wb-field wb-span-2"><label>یادداشت</label><textarea id="wbDetailNotes" class="wb-input" rows="2"></textarea></div>
+        <div class="wb-field wb-span-2"><label>تاریخچه</label><div id="wbDetailHistory" class="wb-history-box"></div></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-close="wbTaskDetailModal">بستن</button>
+        <button type="button" class="btn btn-primary btn-sm" id="wbBtnSaveDetail">ذخیره تغییرات</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- URL Manager Edit Modal -->
+  <div class="modal-overlay" id="umEditUrlModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="umEditModalTitle">ویرایش آدرس URL</h3>
+        <button type="button" class="modal-close" data-close="umEditUrlModal" aria-label="بستن">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="umEditErrorBox" style="display:none; padding:9px 12px; border-radius:6px; background:var(--accent-danger-soft); color:var(--accent-rose); font-size:0.8rem; margin-bottom:10px;"></div>
+        <div class="form-group" id="umEditSourceGroup">
+          <label>مسیر قدیمی (مبدأ)</label>
+          <input type="text" id="umEditSourcePath" class="form-control" dir="ltr" readonly>
+        </div>
+        <div class="form-group">
+          <label>مسیر جدید بهینه (فقط انگلیسی lowercase، بدون فارسی و تاریخ)</label>
+          <input type="text" id="umEditTargetPath" class="form-control" dir="ltr" placeholder="/services/microwave-repair">
+        </div>
+        <div class="form-group" id="umEditActionGroup">
+          <label>نوع اقدام HTTP</label>
+          <select id="umEditHttpAction" class="form-control">
+            <option value="REDIRECT_301">REDIRECT_301 (انتقال دائم ۳۰۱)</option>
+            <option value="MERGE_301">MERGE_301 (ادغام دائم ۳۰۱)</option>
+            <option value="KEEP_200">KEEP_200 (حفظ مسیر فعلی)</option>
+            <option value="GONE_410">GONE_410 (حذف قطعی ۴۱۰)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>وضعیت پیاده‌سازی در سایت جدید</label>
+          <select id="umEditImplStatus" class="form-control">
+            <option value="PENDING">PENDING (در انتظار)</option>
+            <option value="APPROVED">APPROVED (تأییدشده)</option>
+            <option value="IMPLEMENTED">IMPLEMENTED (پیاده‌سازی‌شده)</option>
+            <option value="VERIFIED">VERIFIED (تست‌شده با curl)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>یادداشت فنی / دلیل تصمیم</label>
+          <textarea id="umEditNotes" class="form-control" rows="3"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-close="umEditUrlModal">انصراف</button>
+        <button type="button" class="btn btn-primary btn-sm" id="umBtnSaveEdit">ذخیره و بازبینی QA</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- URL Migration Executive Markdown Spec Modal -->
+  <div class="modal-overlay" id="umSpecModal">
+    <div class="modal-box large">
+      <div class="modal-header">
+        <h3>سند جامع مشخصات مهاجرت URL و معماری سایت جدید</h3>
+        <button type="button" class="modal-close" data-close="umSpecModal" aria-label="بستن">&times;</button>
+      </div>
+      <div class="modal-body">
+        <pre id="umSpecModalContent" style="white-space:pre-wrap; font-family:var(--font-family); direction:rtl; text-align:right; line-height:1.85; font-size:0.84rem; background:var(--bg-subtle); padding:16px; border-radius:8px; max-height:65vh; overflow:auto;"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-close="umSpecModal">بستن</button>
+        <button type="button" class="btn btn-primary btn-sm" id="umBtnCopySpec">کپی کل سند</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/static/js/app.js?v=20261204_crawl_studio_v1"></script>
+  <script src="/static/js/crawl_studio.js?v=20261204_crawl_studio_v1"></script>
+  <script src="/static/js/gsc_analytics.js?v=20261201_gsc3"></script>
+  <script src="/static/js/url_manager.js?v=20261203_um1"></script>
+  <script src="/static/js/workboard_v2.js?v=20261125_02"></script>
+</body>
+
+</html>
