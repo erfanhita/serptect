@@ -85,3 +85,8 @@ python run_web.py --lang fa --host 127.0.0.1 --port 8000
 ```bash
 pytest
 ```
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).
+
