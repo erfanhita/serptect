@@ -20,8 +20,8 @@ from core.operator.feedback_log import FeedbackEntry, FeedbackTracker
 
 
 def classify_page_section(page: Dict[str, Any]) -> str:
-    """Classifies a target page into the 3 site architecture sections: REPAIRS, BRANDS, or BLOG."""
-    if page.get("page_type_group") == "BLOG_ARTICLE":
+    """Classifies a target page into the 3 high-level site architecture sections: REPAIRS, BRANDS, or BLOG."""
+    if page.get("page_type_group") == "BLOG_ARTICLE" or (page.get("axis_type") or "").upper() == "BLOG":
         return "BLOG"
     axis = (page.get("axis_type") or "").upper()
     subtype = (page.get("page_subtype") or "").upper()
@@ -29,6 +29,20 @@ def classify_page_section(page: Dict[str, Any]) -> str:
     if axis == "BRAND_HUB" or subtype == "CLIENT_PRIORITY_BRAND_HUB" or pid.startswith("BRD-"):
         return "BRANDS"
     return "REPAIRS"
+
+
+def classify_architecture_bucket(page: Dict[str, Any]) -> str:
+    """Classifies a page into a project-agnostic architectural role (SERVICE, PRODUCT, CORE, BRANDS, or BLOG)."""
+    sec = classify_page_section(page)
+    if sec in ("BLOG", "BRANDS"):
+        return sec
+    axis = (page.get("axis_type") or "").upper()
+    subtype = (page.get("page_subtype") or "").upper()
+    if axis in ("PRODUCT", "PARTS", "PORTFOLIO") or subtype == "PRODUCT_SHOWCASE":
+        return "PRODUCTS"
+    if axis in ("SERVICE", "APPLIANCE", "CATEGORY_BRAND", "CATEGORY"):
+        return "SERVICES"
+    return "CORE"
 
 
 class KeywordQueryService:
@@ -89,7 +103,7 @@ class KeywordQueryService:
                 except Exception:
                     pass
 
-            pid = target_info.get("target_page_id")
+            pid = target_info.get("target_page_id") or target_info.get("page_id") or None
             page_rec = pages_idx.get(pid) if pid else None
 
             r["target_page_id"] = pid
@@ -102,6 +116,7 @@ class KeywordQueryService:
 
             if page_rec:
                 r["site_section"] = classify_page_section(page_rec)
+                r["architecture_bucket"] = classify_architecture_bucket(page_rec)
                 r["axis_type"] = page_rec.get("axis_type") or (
                     "BLOG" if r["site_section"] == "BLOG" else "OTHER_EXISTING"
                 )
@@ -114,10 +129,13 @@ class KeywordQueryService:
             else:
                 if r["page_type"] == "BLOG_ARTICLE":
                     r["site_section"] = "BLOG"
+                    r["architecture_bucket"] = "BLOG"
                 elif r["page_type"] == "COMMERCIAL_LANDING":
                     r["site_section"] = "BRANDS" if (pid and str(pid).upper().startswith("BRD-")) else "REPAIRS"
+                    r["architecture_bucket"] = "BRANDS" if r["site_section"] == "BRANDS" else "CORE"
                 else:
                     r["site_section"] = "UNMAPPED"
+                    r["architecture_bucket"] = "UNMAPPED"
                 r["axis_type"] = "UNMAPPED"
                 r["client_priority"] = target_info.get("client_priority") or "OTHER"
                 r["client_priority_fa"] = {
@@ -143,6 +161,10 @@ class KeywordQueryService:
         section_counts = {
             "ALL": len(enriched_all),
             "REPAIRS": sum(1 for x in enriched_all if x["site_section"] == "REPAIRS"),
+            "SERVICES_CORE": sum(
+                1 for x in enriched_all if x["site_section"] == "REPAIRS" and x.get("architecture_bucket") != "PRODUCTS"
+            ),
+            "PRODUCTS": sum(1 for x in enriched_all if x.get("architecture_bucket") == "PRODUCTS"),
             "BRANDS": sum(1 for x in enriched_all if x["site_section"] == "BRANDS"),
             "BLOG": sum(1 for x in enriched_all if x["site_section"] == "BLOG"),
             "UNMAPPED": sum(1 for x in enriched_all if x["site_section"] == "UNMAPPED"),
@@ -150,7 +172,11 @@ class KeywordQueryService:
 
         results = enriched_all
         sec_clean = (section or "ALL").upper().strip()
-        if sec_clean not in ("ALL", ""):
+        if sec_clean == "PRODUCTS":
+            results = [x for x in results if x.get("architecture_bucket") == "PRODUCTS"]
+        elif sec_clean == "SERVICES_CORE":
+            results = [x for x in results if x["site_section"] == "REPAIRS" and x.get("architecture_bucket") != "PRODUCTS"]
+        elif sec_clean not in ("ALL", ""):
             results = [x for x in results if x["site_section"] == sec_clean]
 
         prio_clean = (client_priority or "ALL").upper().strip()
@@ -262,6 +288,7 @@ class KeywordQueryService:
 
         for p in pages:
             p["site_section"] = classify_page_section(p)
+            p["architecture_bucket"] = classify_architecture_bucket(p)
             ch = p.get("child_pages")
             if isinstance(ch, str) and ch and ch.upper() != "NONE":
                 p["child_pages_count"] = len([c for c in ch.split(",") if c.strip()])
@@ -276,18 +303,44 @@ class KeywordQueryService:
         repairs_pages = [p for p in pages if p.get("site_section") == "REPAIRS"]
         brands_pages = [p for p in pages if p.get("site_section") == "BRANDS"]
         blog_pages = [p for p in pages if p.get("site_section") == "BLOG"]
+        products_pages = [p for p in repairs_pages if classify_architecture_bucket(p) == "PRODUCTS"]
+        non_product_repairs = [p for p in repairs_pages if classify_architecture_bucket(p) != "PRODUCTS"]
+        services_only_pages = [p for p in non_product_repairs if classify_architecture_bucket(p) == "SERVICES"]
+        core_only_pages = [p for p in non_product_repairs if classify_architecture_bucket(p) == "CORE"]
+        repairs_appliances = sum(1 for p in repairs_pages if p.get("axis_type") == "APPLIANCE")
+        repairs_cat_brand = sum(1 for p in repairs_pages if p.get("axis_type") == "CATEGORY_BRAND")
+        has_brand_hubs = len(brands_pages) > 0
+        has_appliance_taxonomy = (repairs_appliances > 0) or (repairs_cat_brand > 0)
+        has_products = len(products_pages) > 0
+        taxonomy_mode = (
+            "APPLIANCE_BRAND"
+            if (has_brand_hubs or has_appliance_taxonomy)
+            else ("SERVICE_PRODUCT_CORE" if has_products else "COMMERCIAL_BLOG")
+        )
 
         return {
             "total_pages": len(pages),
+            "taxonomy_mode": taxonomy_mode,
+            "has_brand_hubs": has_brand_hubs,
+            "has_appliance_taxonomy": has_appliance_taxonomy,
+            "has_products": has_products,
             "commercial_landings": sum(1 for p in pages if p.get("page_type_group") == "COMMERCIAL_LANDING"),
             "commercial_create": sum(1 for p in pages if p.get("page_type_group") == "COMMERCIAL_LANDING" and p.get("page_action") == "CREATE"),
             "commercial_optimize": sum(1 for p in pages if p.get("page_type_group") == "COMMERCIAL_LANDING" and p.get("page_action") == "OPTIMIZE"),
             "repairs_total": len(repairs_pages),
-            "repairs_appliances": sum(1 for p in repairs_pages if p.get("axis_type") == "APPLIANCE"),
-            "repairs_cat_brand": sum(1 for p in repairs_pages if p.get("axis_type") == "CATEGORY_BRAND"),
+            "repairs_appliances": repairs_appliances,
+            "repairs_cat_brand": repairs_cat_brand,
             "repairs_other": sum(1 for p in repairs_pages if p.get("axis_type") not in ("APPLIANCE", "CATEGORY_BRAND")),
             "repairs_create": sum(1 for p in repairs_pages if p.get("page_action") == "CREATE"),
             "repairs_optimize": sum(1 for p in repairs_pages if p.get("page_action") == "OPTIMIZE"),
+            "primary_non_products_total": len(non_product_repairs),
+            "primary_non_products_create": sum(1 for p in non_product_repairs if p.get("page_action") == "CREATE"),
+            "primary_non_products_optimize": sum(1 for p in non_product_repairs if p.get("page_action") == "OPTIMIZE"),
+            "services_only_total": len(services_only_pages),
+            "core_only_total": len(core_only_pages),
+            "products_total": len(products_pages),
+            "products_create": sum(1 for p in products_pages if p.get("page_action") == "CREATE"),
+            "products_optimize": sum(1 for p in products_pages if p.get("page_action") == "OPTIMIZE"),
             "brands_total": len(brands_pages),
             "brands_p1": sum(1 for p in brands_pages if p.get("client_priority") == "P1"),
             "brands_p2": sum(1 for p in brands_pages if p.get("client_priority") == "P2"),
@@ -327,11 +380,19 @@ class KeywordQueryService:
             "COMMERCIAL_CREATE": lambda p: p.get("page_type_group") == "COMMERCIAL_LANDING" and p.get("page_action") == "CREATE",
             "COMMERCIAL_OPTIMIZE": lambda p: p.get("page_type_group") == "COMMERCIAL_LANDING" and p.get("page_action") == "OPTIMIZE",
             "REPAIRS": lambda p: p.get("site_section") == "REPAIRS",
+            "REPAIRS_NON_PRODUCTS": lambda p: p.get("site_section") == "REPAIRS" and classify_architecture_bucket(p) != "PRODUCTS",
+            "REPAIRS_SERVICES": lambda p: p.get("site_section") == "REPAIRS" and classify_architecture_bucket(p) == "SERVICES",
+            "REPAIRS_CORE": lambda p: p.get("site_section") == "REPAIRS" and classify_architecture_bucket(p) == "CORE",
             "REPAIRS_APPLIANCES": lambda p: p.get("site_section") == "REPAIRS" and p.get("axis_type") == "APPLIANCE",
             "REPAIRS_CAT_BRAND": lambda p: p.get("site_section") == "REPAIRS" and p.get("axis_type") == "CATEGORY_BRAND",
             "REPAIRS_OTHER": lambda p: p.get("site_section") == "REPAIRS" and p.get("axis_type") not in ("APPLIANCE", "CATEGORY_BRAND"),
             "REPAIRS_CREATE": lambda p: p.get("site_section") == "REPAIRS" and p.get("page_action") == "CREATE",
             "REPAIRS_OPTIMIZE": lambda p: p.get("site_section") == "REPAIRS" and p.get("page_action") == "OPTIMIZE",
+            "PRODUCTS": lambda p: classify_architecture_bucket(p) == "PRODUCTS",
+            "PRODUCTS_CREATE": lambda p: classify_architecture_bucket(p) == "PRODUCTS" and p.get("page_action") == "CREATE",
+            "PRODUCTS_OPTIMIZE": lambda p: classify_architecture_bucket(p) == "PRODUCTS" and p.get("page_action") == "OPTIMIZE",
+            "SERVICES_CORE_CREATE": lambda p: p.get("site_section") == "REPAIRS" and classify_architecture_bucket(p) != "PRODUCTS" and p.get("page_action") == "CREATE",
+            "SERVICES_CORE_OPTIMIZE": lambda p: p.get("site_section") == "REPAIRS" and classify_architecture_bucket(p) != "PRODUCTS" and p.get("page_action") == "OPTIMIZE",
             "BRANDS": lambda p: p.get("site_section") == "BRANDS",
             "BRANDS_P1": lambda p: p.get("site_section") == "BRANDS" and p.get("client_priority") == "P1",
             "BRANDS_P2": lambda p: p.get("site_section") == "BRANDS" and p.get("client_priority") == "P2",

@@ -37,12 +37,16 @@
     const c = String(code || "").toUpperCase();
     const map = {
       SERVICES: ["Services", "خدمات"],
-      BRANDS: ["Brands", "برندها"],
-      BLOG: ["Blog", "وبلاگ"],
-      PARTS: ["Parts / Products", "محصولات / قطعات"],
-      PORTFOLIO: ["Portfolio", "نمونه‌کار"],
+      REPAIRS: ["Services & Core", "خدمات و پایه"],
+      BRANDS: ["Brand Hubs", "هاب برندها"],
+      BLOG: ["Blog & Articles", "وبلاگ و مقالات"],
+      PARTS: ["Products / Parts", "محصولات / قطعات"],
+      PRODUCTS: ["Products & Projects", "محصولات و پروژه‌ها"],
+      PORTFOLIO: ["Portfolio / Case Studies", "نمونه‌کار و مطالعات موردی"],
       CORE: ["Core Pages", "صفحات پایه"],
+      UTILITY: ["Core / Utility", "صفحات پایه و کاربردی"],
       HOMEPAGE: ["Homepage", "صفحه اصلی"],
+      HOME: ["Homepage", "صفحه اصلی"],
       REMOVED: ["Removed (410)", "حذف‌شده (410)"],
     };
     if (map[c]) return _tx(map[c][0], map[c][1]);
@@ -318,8 +322,41 @@
       `).join("");
     }
 
+    // Synchronize section filter pills & select options to actual sections present in this project
+    _syncSectionControls(s);
+
     // Populate Sitemap & Server tab immediately
     _renderSitemapAndServerTab(data);
+  }
+
+  function _syncSectionControls(summary) {
+    const counts = (summary && summary.target_section_counts) || {};
+    const keys = Object.keys(counts).filter((k) => (counts[k] || 0) > 0);
+    if (!keys.length) return;
+
+    const pillHost = document.getElementById("umNewPageSectionPills");
+    if (pillHost) {
+      const order = ["ALL", ...keys.filter((k) => k !== "ALL" && k !== "REMOVED")];
+      if (!order.includes(UMState.newPageSection)) UMState.newPageSection = "ALL";
+      pillHost.innerHTML = order.map((sec) => {
+        const label = sec === "ALL" ? _tx("All Sections", "همه بخش‌ها") : `${_sectionLabel(sec)} (${_fmtNum(counts[sec])})`;
+        return `<button class="pill-filter ${UMState.newPageSection === sec ? "active" : ""}" data-umsec="${_esc(sec)}" type="button">${_esc(label)}</button>`;
+      }).join("");
+    }
+
+    const syncSelect = (selId, allLabel) => {
+      const sel = document.getElementById(selId);
+      if (!sel) return;
+      const cur = sel.value || "ALL";
+      const opts = ["ALL", ...keys.filter((k) => k !== "ALL")];
+      sel.innerHTML = opts.map((sec) => {
+        const label = sec === "ALL" ? allLabel : `${_sectionLabel(sec)} (${_fmtNum(counts[sec])})`;
+        return `<option value="${_esc(sec)}">${_esc(label)}</option>`;
+      }).join("");
+      sel.value = opts.includes(cur) ? cur : "ALL";
+    };
+    syncSelect("umRedSectionFilter", _tx("All Target Sections", "همه بخش‌های مقصد"));
+    syncSelect("umBpSectionFilter", _tx("All Sections", "همه بخش‌ها"));
   }
 
   function _renderSitemapAndServerTab(data) {
@@ -926,15 +963,18 @@
       });
     });
 
-    // New pages section pills
-    document.querySelectorAll("#umNewPageSectionPills .pill-filter").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#umNewPageSectionPills .pill-filter").forEach((b) => b.classList.remove("active"));
+    // New pages section pills (delegated so dynamically synced sections work cleanly)
+    const npPillContainer = document.getElementById("umNewPageSectionPills");
+    if (npPillContainer) {
+      npPillContainer.addEventListener("click", (e) => {
+        const btn = e.target.closest(".pill-filter");
+        if (!btn) return;
+        npPillContainer.querySelectorAll(".pill-filter").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         UMState.newPageSection = btn.dataset.umsec || "ALL";
         loadNewPagesTable();
       });
-    });
+    }
 
     // Blueprint origin pills
     document.querySelectorAll("#umBlueprintOriginPills .pill-filter").forEach((btn) => {

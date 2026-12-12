@@ -404,6 +404,11 @@ function resetProjectState(nextTenant) {
   State.reportsCache = [];
   State.currentInspectedPageId = null;
   State.allAlternativesExpanded = false;
+  State.taxonomyMode = null;
+  State.archSummary = null;
+  State.targetingMode = "REPAIRS";
+  State.activePageTypeFilter = "REPAIRS";
+  State.activeBankSection = "ALL";
 
   // Reset dynamically populated filter dropdowns so previous project data never leaks
   const pillarSel = document.getElementById("pagePillarFilter");
@@ -546,8 +551,8 @@ function renderCommandPalette(query) {
     { label: _tx("Search Console — Opportunities & HHI", "سرچ کنسول — فرصت‌های رشد و رقابت HHI"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("insights") },
     { label: _tx("Search Console — Index Health & Sitemaps", "سرچ کنسول — سلامت ایندکس و سایت‌مپ"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("index_health") },
     { label: _tx("Search Console — Query & Page Explorer", "سرچ کنسول — کاوشگر کلمه و صفحه"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("explorer") },
-    { label: _tx("Architecture — Services & Core Pages", "معماری خدمات و صفحات اصلی (+ زیرمجموعه‌ها)"), hint: _tx("Architecture", "کلمات و معماری"), run: () => window.jumpToArchitectureSection("REPAIRS") },
-    { label: _tx("Architecture — Brands & Hubs", "معماری برندها (اولویت پروژه و سایر)"), hint: _tx("Architecture", "کلمات و معماری"), run: () => window.jumpToArchitectureSection("BRANDS") },
+    { label: _tx("Architecture — Core & Service Pages", "معماری خدمات و صفحات پایه"), hint: _tx("Architecture", "کلمات و معماری"), run: () => window.jumpToArchitectureSection(State.taxonomyMode === "SERVICE_PRODUCT_CORE" ? "REPAIRS_NON_PRODUCTS" : "REPAIRS") },
+    { label: _tx("Architecture — Products, Brands & Hubs", "معماری محصولات، برندها و هاب‌ها"), hint: _tx("Architecture", "کلمات و معماری"), run: () => window.jumpToArchitectureSection(State.taxonomyMode === "SERVICE_PRODUCT_CORE" ? "PRODUCTS" : "BRANDS") },
     { label: _tx("Architecture — Blog & Articles", "معماری مقالات و وبلاگ"), hint: _tx("Architecture", "کلمات و معماری"), run: () => window.jumpToArchitectureSection("BLOG") },
     { label: _tx("URL Manager — 301 & 410 Redirect Map", "مدیریت URL و مهاجرت — نقشه ریدایرکت ۳۰۱ و ۴۱۰"), hint: _tx("URL Manager", "مدیریت URL"), run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("redirects"); } },
     { label: _tx("URL Manager — New Pages (CREATE)", "مدیریت URL و مهاجرت — صفحات جدید (CREATE)"), hint: _tx("URL Manager", "مدیریت URL"), run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("new_pages"); } },
@@ -738,23 +743,52 @@ async function loadDashboard() {
     const sc = bk.section_counts || {};
     const stats = ov.global_stats || {};
     const proj = ov.active_project || {};
+    applyArchitectureTaxonomy(sum);
+
+    const buildPageSummaryBreakdown = () => {
+      const parts = [];
+      if (sum.taxonomy_mode === "SERVICE_PRODUCT_CORE") {
+        if ((sum.primary_non_products_total || 0) > 0) parts.push(_tx("{n} services & core", "{n} خدمات و پایه", { n: formatNumber(sum.primary_non_products_total) }));
+        if ((sum.products_total || 0) > 0) parts.push(_tx("{n} products", "{n} محصول", { n: formatNumber(sum.products_total) }));
+        if ((sum.blog_articles || 0) > 0) parts.push(_tx("{n} articles", "{n} مقاله", { n: formatNumber(sum.blog_articles) }));
+      } else {
+        if ((sum.repairs_total || 0) > 0) parts.push(_tx("{n} core/services", "{n} خدمات/اصلی", { n: formatNumber(sum.repairs_total) }));
+        if ((sum.brands_total || 0) > 0) parts.push(_tx("{n} brands", "{n} برند", { n: formatNumber(sum.brands_total) }));
+        if ((sum.blog_articles || 0) > 0) parts.push(_tx("{n} articles", "{n} مقاله", { n: formatNumber(sum.blog_articles) }));
+      }
+      return parts.join(" • ") || _tx("0 pages mapped", "بدون صفحه هدف");
+    };
+
+    const buildKwSummaryBreakdown = () => {
+      const parts = [];
+      if (sum.taxonomy_mode === "SERVICE_PRODUCT_CORE") {
+        if ((sc.SERVICES_CORE || 0) > 0) parts.push(_tx("{n} services/core", "{n} خدمات/پایه", { n: formatNumber(sc.SERVICES_CORE) }));
+        if ((sc.PRODUCTS || 0) > 0) parts.push(_tx("{n} products", "{n} محصول", { n: formatNumber(sc.PRODUCTS) }));
+        if ((sc.BLOG || 0) > 0) parts.push(_tx("{n} blog", "{n} بلاگ", { n: formatNumber(sc.BLOG) }));
+      } else {
+        if ((sc.REPAIRS || 0) > 0) parts.push(_tx("{n} core/services", "{n} خدمات/اصلی", { n: formatNumber(sc.REPAIRS) }));
+        if ((sc.BRANDS || 0) > 0) parts.push(_tx("{n} brands", "{n} برند", { n: formatNumber(sc.BRANDS) }));
+        if ((sc.BLOG || 0) > 0) parts.push(_tx("{n} blog", "{n} بلاگ", { n: formatNumber(sc.BLOG) }));
+      }
+      return parts.join(" • ") || _tx("0 active keywords", "بدون کلمه فعال");
+    };
 
     if (grid) {
       grid.innerHTML = `
         <div class="stat-card">
           <div class="stat-label">${escapeHtml(_tx("Target Architecture Pages", "کل صفحات هدف معماری"))}</div>
           <div class="stat-value">${formatNumber(sum.total_pages || 0)}</div>
-          <div class="stat-desc">${escapeHtml(_tx("{svc} services • {brd} brands • {blog} articles", "{svc} خدمات • {brd} برند • {blog} مقاله", { svc: formatNumber(sum.repairs_total || 0), brd: formatNumber(sum.brands_total || 0), blog: formatNumber(sum.blog_articles || 0) }))}</div>
+          <div class="stat-desc">${escapeHtml(buildPageSummaryBreakdown())}</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">${escapeHtml(_tx("Active Keywords", "کلمات کلیدی فعال"))}</div>
           <div class="stat-value">${formatNumber(sc.ALL || bk.total_matching || 0)}</div>
-          <div class="stat-desc">${escapeHtml(_tx("{svc} services • {brd} brands • {blog} blog", "{svc} خدمات • {brd} برند • {blog} بلاگ", { svc: formatNumber(sc.REPAIRS || 0), brd: formatNumber(sc.BRANDS || 0), blog: formatNumber(sc.BLOG || 0) }))}</div>
+          <div class="stat-desc">${escapeHtml(buildKwSummaryBreakdown())}</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">${escapeHtml(_tx("Published Blog Articles", "مقالات واقعی وبلاگ زنده"))}</div>
           <div class="stat-value">${formatNumber(au.true_blog_count || au.total_articles || 0)}</div>
-          <div class="stat-desc">${escapeHtml(_tx("{count} commercial pages separated", "{count} صفحه غیربلاگی تفکیک‌شده", { count: formatNumber(au.non_blog_commercial_count || 0) }))}</div>
+          <div class="stat-desc">${escapeHtml(_tx("{count} non-blog pages separated", "{count} صفحه غیربلاگی تفکیک‌شده", { count: formatNumber(au.non_blog_commercial_count || 0) }))}</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">${escapeHtml(_tx("Technical Audit Findings", "یافته‌های ممیزی فنی"))}</div>
@@ -764,35 +798,43 @@ async function loadDashboard() {
       `;
     }
 
-    // Populate 3-Section Quick Cards
-    setTxt("dashCountRepairs", _tx("{count} pages", "{count} صفحه", { count: formatNumber(sum.repairs_total || 0) }));
-    setTxt(
-      "dashMetaRepairs",
-      _tx(
-        "{pri} primary categories • {sub} category + brand • {other} other existing",
-        "{pri} دسته اصلی • {sub} زیرمجموعه دسته+برند • {other} سایر صفحات",
-        {
-          pri: formatNumber(sum.repairs_appliances || 0),
-          sub: formatNumber(sum.repairs_cat_brand || 0),
-          other: formatNumber(sum.repairs_other || 0),
-        }
-      )
-    );
-    setTxt("dashCountBrands", _tx("{count} brands", "{count} برند", { count: formatNumber(sum.brands_total || 0) }));
-    setTxt(
-      "dashMetaBrands",
-      _tx(
-        "P1: {p1} • P2: {p2} • P3: {p3} ({opt} live + {crt} new)",
-        "اولویت ۱: {p1} • اولویت ۲: {p2} • اولویت ۳: {p3} ({opt} زنده + {crt} جدید)",
-        {
-          p1: formatNumber(sum.brands_p1 || 0),
-          p2: formatNumber(sum.brands_p2 || 0),
-          p3: formatNumber(sum.brands_p3 || 0),
-          opt: formatNumber(sum.brands_optimize || 0),
-          crt: formatNumber(sum.brands_create || 0),
-        }
-      )
-    );
+    // Populate Dynamic Architecture Quick Cards
+    if (sum.taxonomy_mode === "SERVICE_PRODUCT_CORE") {
+      setTxt("dashCountRepairs", _tx("{count} pages", "{count} صفحه", { count: formatNumber(sum.primary_non_products_total || 0) }));
+      const repMetaParts = [];
+      if ((sum.services_only_total || 0) > 0) repMetaParts.push(_tx("{n} service pillars", "{n} ستون خدمات", { n: formatNumber(sum.services_only_total) }));
+      if ((sum.core_only_total || 0) > 0) repMetaParts.push(_tx("{n} core & landing pages", "{n} صفحه پایه و معرفی", { n: formatNumber(sum.core_only_total) }));
+      setTxt("dashMetaRepairs", repMetaParts.join(" • ") || _tx("Core services and landing pages", "صفحات خدمات و پایه"));
+
+      setTxt("dashCountBrands", _tx("{count} products", "{count} محصول", { count: formatNumber(sum.products_total || 0) }));
+      const prodMetaParts = [];
+      if ((sum.products_create || 0) > 0) prodMetaParts.push(_tx("{n} new CREATE", "{n} جدید CREATE", { n: formatNumber(sum.products_create) }));
+      if ((sum.products_optimize || 0) > 0) prodMetaParts.push(_tx("{n} live OPTIMIZE", "{n} موجود زنده", { n: formatNumber(sum.products_optimize) }));
+      setTxt("dashMetaBrands", prodMetaParts.join(" • ") || _tx("Product & showcase pages", "صفحات محصول و پروژه"));
+    } else {
+      setTxt("dashCountRepairs", _tx("{count} pages", "{count} صفحه", { count: formatNumber(sum.repairs_total || 0) }));
+      const repMetaParts = [];
+      if ((sum.repairs_appliances || 0) > 0) repMetaParts.push(_tx("{n} primary categories", "{n} دسته اصلی", { n: formatNumber(sum.repairs_appliances) }));
+      if ((sum.repairs_cat_brand || 0) > 0) repMetaParts.push(_tx("{n} category + brand", "{n} ترکیب دسته+برند", { n: formatNumber(sum.repairs_cat_brand) }));
+      if ((sum.repairs_other || 0) > 0) repMetaParts.push(_tx("{n} core & other pages", "{n} سایر صفحات اصلی", { n: formatNumber(sum.repairs_other) }));
+      setTxt("dashMetaRepairs", repMetaParts.join(" • ") || _tx("Core commercial & service pages", "صفحات اصلی و تجاری"));
+
+      setTxt("dashCountBrands", _tx("{count} brands", "{count} برند", { count: formatNumber(sum.brands_total || 0) }));
+      setTxt(
+        "dashMetaBrands",
+        _tx(
+          "P1: {p1} • P2: {p2} • P3: {p3} ({opt} live + {crt} new)",
+          "اولویت ۱: {p1} • اولویت ۲: {p2} • اولویت ۳: {p3} ({opt} زنده + {crt} جدید)",
+          {
+            p1: formatNumber(sum.brands_p1 || 0),
+            p2: formatNumber(sum.brands_p2 || 0),
+            p3: formatNumber(sum.brands_p3 || 0),
+            opt: formatNumber(sum.brands_optimize || 0),
+            crt: formatNumber(sum.brands_create || 0),
+          }
+        )
+      );
+    }
     setTxt("dashCountBlog", _tx("{count} articles", "{count} مقاله", { count: formatNumber(sum.blog_articles || 0) }));
     setTxt(
       "dashMetaBlog",
@@ -832,7 +874,7 @@ async function loadDashboard() {
       projContainer.innerHTML = `
         <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:16px; align-items:start;">
           <div>
-            <div style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(_tx("Active Brand & Domain", "دامنه و برند فعال"))}</div>
+            <div style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(_tx("Active Project & Domain", "دامنه و پروژه فعال"))}</div>
             <div style="font-size:1rem; font-weight:700; color:var(--text-main); margin-top:3px;">${escapeHtml(proj.brand_name || t)}</div>
             ${domainUrl
               ? `<a href="${escapeHtml(domainUrl)}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.8rem; margin-top:2px;"><bdi dir="ltr">${escapeHtml(domainUrl)}</bdi> ↗</a>`
@@ -1066,11 +1108,14 @@ async function loadKeywords() {
 
 function switchBankSection(sec) {
   State.activeBankSection = sec || "ALL";
-  const ids = { ALL: "btnBankSecAll", REPAIRS: "btnBankSecRepairs", BRANDS: "btnBankSecBrands", BLOG: "btnBankSecBlog" };
-  Object.entries(ids).forEach(([k, id]) => {
-    const el = document.getElementById(id);
-    if (el) el.classList.toggle("active", k === State.activeBankSection);
-  });
+  const elAll = document.getElementById("btnBankSecAll");
+  const elRep = document.getElementById("btnBankSecRepairs");
+  const elBrd = document.getElementById("btnBankSecBrands");
+  const elBlog = document.getElementById("btnBankSecBlog");
+  if (elAll) elAll.classList.toggle("active", State.activeBankSection === "ALL");
+  if (elRep) elRep.classList.toggle("active", State.activeBankSection === (elRep.dataset.targetSection || "REPAIRS"));
+  if (elBrd) elBrd.classList.toggle("active", State.activeBankSection === (elBrd.dataset.targetSection || "BRANDS"));
+  if (elBlog) elBlog.classList.toggle("active", State.activeBankSection === "BLOG");
   loadKeywordBank();
 }
 
@@ -1117,10 +1162,35 @@ async function loadKeywordBank() {
     if (data.section_counts) {
       const sc = data.section_counts;
       const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = formatNumber(val || 0); };
+      const btnRep = document.getElementById("btnBankSecRepairs");
+      const btnBrd = document.getElementById("btnBankSecBrands");
+      const lblRep = document.getElementById("labelBankRepairs");
+      const lblBrd = document.getElementById("labelBankBrands");
+      const hasBrands = (sc.BRANDS || 0) > 0;
+      const hasProducts = (sc.PRODUCTS || 0) > 0;
+
       setTxt("countBankAll", sc.ALL);
-      setTxt("countBankRepairs", sc.REPAIRS);
-      setTxt("countBankBrands", sc.BRANDS);
       setTxt("countBankBlog", sc.BLOG);
+      if (!hasBrands && hasProducts) {
+        if (btnRep) btnRep.dataset.targetSection = "SERVICES_CORE";
+        if (btnBrd) { btnBrd.style.display = ""; btnBrd.dataset.targetSection = "PRODUCTS"; }
+        if (lblRep) lblRep.textContent = _tx("Services & Core Pages (", "خدمات و صفحات پایه (");
+        if (lblBrd) lblBrd.textContent = _tx("Products & Projects (", "محصولات و پروژه‌ها (");
+        setTxt("countBankRepairs", sc.SERVICES_CORE);
+        setTxt("countBankBrands", sc.PRODUCTS);
+      } else if (hasBrands) {
+        if (btnRep) btnRep.dataset.targetSection = "REPAIRS";
+        if (btnBrd) { btnBrd.style.display = ""; btnBrd.dataset.targetSection = "BRANDS"; }
+        if (lblRep) lblRep.textContent = _tx("Services & Categories (", "خدمات و دسته‌ها (");
+        if (lblBrd) lblBrd.textContent = _tx("Brand Hubs (", "برندها و هاب‌ها (");
+        setTxt("countBankRepairs", sc.REPAIRS);
+        setTxt("countBankBrands", sc.BRANDS);
+      } else {
+        if (btnRep) btnRep.dataset.targetSection = "REPAIRS";
+        if (btnBrd) btnBrd.style.display = "none";
+        if (lblRep) lblRep.textContent = _tx("Core & Commercial Pages (", "صفحات تجاری و پایه (");
+        setTxt("countBankRepairs", sc.REPAIRS);
+      }
     }
 
     const countEl = document.getElementById("kwBankCount");
@@ -1156,11 +1226,22 @@ async function loadKeywordBank() {
 
       let allocHtml = "";
       if (k.allocation_status === "MAPPED" && k.target_page_id) {
+        const bucket = (k.architecture_bucket || k.site_section || "SERVICES").toUpperCase();
         let typeBadge = `<span class="badge-page-type landing">${escapeHtml(_tx("Service", "خدمات"))}</span>`;
-        if (k.site_section === "BRANDS") {
-          typeBadge = `<span class="badge-page-type brand">${escapeHtml(_tx("Brand", "برند"))}</span>`;
-        } else if (k.site_section === "BLOG") {
+        let targetJumpSec = k.site_section || "REPAIRS";
+        if (bucket === "BRANDS" || k.site_section === "BRANDS") {
+          typeBadge = `<span class="badge-page-type brand">${escapeHtml(_tx("Brand Hub", "هاب برند"))}</span>`;
+        } else if (bucket === "PRODUCTS") {
+          typeBadge = `<span class="badge-page-type brand">${escapeHtml(_tx("Product", "محصول"))}</span>`;
+          targetJumpSec = "PRODUCTS";
+        } else if (bucket === "CORE") {
+          typeBadge = `<span class="badge-page-type landing">${escapeHtml(_tx("Core", "صفحه پایه"))}</span>`;
+          if (State.taxonomyMode === "SERVICE_PRODUCT_CORE") targetJumpSec = "REPAIRS_NON_PRODUCTS";
+        } else if (bucket === "SERVICES" && State.taxonomyMode === "SERVICE_PRODUCT_CORE") {
+          targetJumpSec = "REPAIRS_NON_PRODUCTS";
+        } else if (k.site_section === "BLOG" || bucket === "BLOG") {
           typeBadge = `<span class="badge-page-type blog">${escapeHtml(_tx("Article", "مقاله"))}</span>`;
+          targetJumpSec = "BLOG";
         }
         allocHtml = `
           <div style="display:flex; flex-direction:column; gap:4px;">
@@ -1169,7 +1250,7 @@ async function loadKeywordBank() {
               ${prioHtml}
               <code style="font-size:0.75rem; font-weight:bold;">${escapeHtml(k.target_page_id)}</code>
             </div>
-            <button class="btn btn-primary btn-xs" onclick="navigateToTargetPage('${escapeHtml(k.target_page_id)}', '${escapeHtml(k.site_section || "REPAIRS")}')" style="align-self:flex-start; margin-top:2px;">
+            <button class="btn btn-primary btn-xs" onclick="navigateToTargetPage('${escapeHtml(k.target_page_id)}', '${escapeHtml(targetJumpSec)}')" style="align-self:flex-start; margin-top:2px;">
               ${escapeHtml(_tx("View Target Page ↗", "مشاهده صفحه هدف ↗"))}
             </button>
           </div>
@@ -1255,9 +1336,137 @@ State.targetingMode = "REPAIRS";
 State.activePageTypeFilter = "REPAIRS";
 State.allAlternativesExpanded = false;
 
-// 4.3.0 Mode Switcher: Repairs vs Brands vs Blog Strategy
+// Dynamic Taxonomy Presentation Helper (adapts Dashboard & Architecture labels per project)
+function applyArchitectureTaxonomy(sum) {
+  if (!sum) return;
+  State.archSummary = sum;
+  const mode = sum.taxonomy_mode || (
+    (sum.brands_total > 0 || sum.repairs_appliances > 0 || sum.repairs_cat_brand > 0)
+      ? "APPLIANCE_BRAND"
+      : (sum.products_total > 0 ? "SERVICE_PRODUCT_CORE" : "COMMERCIAL_BLOG")
+  );
+  State.taxonomyMode = mode;
+
+  const dashCardRep = document.getElementById("dashCardRepairs");
+  const dashTitleRep = document.getElementById("dashTitleRepairs");
+  const dashFooterRep = document.getElementById("dashFooterRepairs");
+  const dashCardBrd = document.getElementById("dashCardBrands");
+  const dashTitleBrd = document.getElementById("dashTitleBrands");
+  const dashFooterBrd = document.getElementById("dashFooterBrands");
+
+  const btnRep = document.getElementById("btnModeRepairs");
+  const btnBrd = document.getElementById("btnModeBrands");
+  const lblRep = document.getElementById("labelModeRepairs");
+  const lblBrd = document.getElementById("labelModeBrands");
+  const kwSub = document.getElementById("kwArchitectureSubtitle");
+  const kwTab = document.getElementById("kwArchitectureSubtabBtn");
+  const dlBrd = document.getElementById("btnDlBrandsXlsx");
+
+  const setDisp = (id, show) => { const el = document.getElementById(id); if (el) el.style.display = show ? "" : "none"; };
+  const setTextEl = (el, txt) => { if (el) el.textContent = txt; };
+
+  if (mode === "APPLIANCE_BRAND") {
+    if (dashCardRep) dashCardRep.dataset.targetSection = "REPAIRS";
+    setTextEl(dashTitleRep, _tx("Services & Categories", "خدمات و دسته‌بندی‌ها"));
+    setTextEl(dashFooterRep, _tx("Open Services Architecture →", "ورود به معماری خدمات ←"));
+    if (dashCardBrd) {
+      dashCardBrd.style.display = "";
+      dashCardBrd.dataset.targetSection = "BRANDS";
+    }
+    setTextEl(dashTitleBrd, _tx("Brand Hubs", "هاب‌ها و صفحات برند"));
+    setTextEl(dashFooterBrd, _tx("Open Brand Architecture →", "ورود به معماری برندها ←"));
+
+    if (btnRep) btnRep.dataset.targetSection = "REPAIRS";
+    if (btnBrd) { btnBrd.style.display = ""; btnBrd.dataset.targetSection = "BRANDS"; }
+    setTextEl(lblRep, _tx("Services & Categories (", "خدمات و دسته‌ها ("));
+    setTextEl(lblBrd, _tx("Brand Hubs (", "برندها و هاب‌ها ("));
+    setTextEl(kwSub, _tx("Structured site architecture segmented by Services, Brand Hubs, and Blog, plus Keyword Bank & Title Workbench", "تفکیک ساختار سایت به خدمات، برندها و مقالات به همراه بانک کلمات و میز کار تایتل"));
+    setTextEl(kwTab, _tx("Page Architecture (Services / Brands / Blog)", "معماری صفحات (خدمات / برندها / مقالات)"));
+    if (dlBrd) dlBrd.style.display = (sum.brands_total || 0) > 0 ? "" : "none";
+
+    setDisp("pillRepAll", true);
+    setDisp("pillRepNonProdAll", false);
+    setDisp("pillRepServices", false);
+    setDisp("pillRepCore", false);
+    setDisp("pillRepApp", (sum.repairs_appliances || 0) > 0);
+    setDisp("pillRepCatBrand", (sum.repairs_cat_brand || 0) > 0);
+    setDisp("pillRepOther", true);
+    setDisp("pillRepOpt", true);
+    setDisp("pillRepCreate", true);
+    setDisp("pillSvcCoreOpt", false);
+    setDisp("pillSvcCoreCreate", false);
+  } else if (mode === "SERVICE_PRODUCT_CORE") {
+    if (dashCardRep) dashCardRep.dataset.targetSection = "REPAIRS_NON_PRODUCTS";
+    setTextEl(dashTitleRep, _tx("Services & Core Pages", "خدمات و صفحات پایه"));
+    setTextEl(dashFooterRep, _tx("Open Services & Core Architecture →", "ورود به بخش خدمات و صفحات پایه ←"));
+    if (dashCardBrd) {
+      dashCardBrd.style.display = "";
+      dashCardBrd.dataset.targetSection = "PRODUCTS";
+    }
+    setTextEl(dashTitleBrd, _tx("Products & Projects", "محصولات و پروژه‌ها"));
+    setTextEl(dashFooterBrd, _tx("Open Products Architecture →", "ورود به بخش محصولات و پروژه‌ها ←"));
+
+    if (btnRep) btnRep.dataset.targetSection = "REPAIRS_NON_PRODUCTS";
+    if (btnBrd) { btnBrd.style.display = ""; btnBrd.dataset.targetSection = "PRODUCTS"; }
+    setTextEl(lblRep, _tx("Services & Core Pages (", "خدمات و صفحات پایه ("));
+    setTextEl(lblBrd, _tx("Products & Projects (", "محصولات و پروژه‌ها ("));
+    setTextEl(kwSub, _tx("Structured site architecture segmented by Services, Products/Projects, and Blog, plus Keyword Bank & Title Workbench", "تفکیک ساختار سایت به خدمات، محصولات/پروژه‌ها و وبلاگ به همراه بانک کلمات و میز کار تایتل"));
+    setTextEl(kwTab, _tx("Page Architecture (Services / Products / Blog)", "معماری صفحات (خدمات / محصولات / وبلاگ)"));
+    if (dlBrd) dlBrd.style.display = "none";
+
+    setDisp("pillRepAll", false);
+    setDisp("pillRepNonProdAll", true);
+    setDisp("pillRepServices", (sum.services_only_total || 0) > 0);
+    setDisp("pillRepCore", (sum.core_only_total || 0) > 0);
+    setDisp("pillRepApp", false);
+    setDisp("pillRepCatBrand", false);
+    setDisp("pillRepOther", false);
+    setDisp("pillRepOpt", false);
+    setDisp("pillRepCreate", false);
+    setDisp("pillSvcCoreOpt", (sum.primary_non_products_optimize || 0) > 0);
+    setDisp("pillSvcCoreCreate", (sum.primary_non_products_create || 0) > 0);
+    setTextEl(document.getElementById("labelRepNonProdAll"), _tx("All Services & Core (", "همه خدمات و صفحات پایه ("));
+    setTextEl(document.getElementById("labelRepServices"), _tx("Service Pillars (", "ستون‌های خدمات ("));
+    setTextEl(document.getElementById("labelRepCore"), _tx("Core & About Pages (", "صفحات پایه و معرفی ("));
+    setTextEl(document.getElementById("labelProdAll"), _tx("All Products & Projects (", "همه محصولات و پروژه‌ها ("));
+  } else {
+    if (dashCardRep) dashCardRep.dataset.targetSection = "REPAIRS";
+    setTextEl(dashTitleRep, _tx("Core & Commercial Pages", "صفحات تجاری و پایه"));
+    setTextEl(dashFooterRep, _tx("Open Core Architecture →", "ورود به معماری صفحات اصلی ←"));
+    if (dashCardBrd) dashCardBrd.style.display = "none";
+
+    if (btnRep) btnRep.dataset.targetSection = "REPAIRS";
+    if (btnBrd) btnBrd.style.display = "none";
+    setTextEl(lblRep, _tx("Core & Commercial Pages (", "صفحات تجاری و پایه ("));
+    setTextEl(kwSub, _tx("Structured site architecture segmented by Core Pages and Blog, plus Keyword Bank & Title Workbench", "تفکیک ساختار سایت به صفحات تجاری/پایه و وبلاگ به همراه بانک کلمات و میز کار تایتل"));
+    setTextEl(kwTab, _tx("Page Architecture (Core / Blog)", "معماری صفحات (پایه / وبلاگ)"));
+    if (dlBrd) dlBrd.style.display = "none";
+
+    setDisp("pillRepAll", true);
+    setDisp("pillRepNonProdAll", false);
+    setDisp("pillRepServices", (sum.services_only_total || 0) > 0);
+    setDisp("pillRepCore", (sum.core_only_total || 0) > 0);
+    setDisp("pillRepApp", false);
+    setDisp("pillRepCatBrand", false);
+    setDisp("pillRepOther", false);
+    setDisp("pillRepOpt", true);
+    setDisp("pillRepCreate", true);
+    setDisp("pillSvcCoreOpt", false);
+    setDisp("pillSvcCoreCreate", false);
+  }
+}
+
+// 4.3.0 Mode Switcher: Dynamic Primary / Secondary (Brands or Products) / Blog Strategy
 function switchTargetingMode(mode) {
-  const m = (mode === "COMMERCIAL") ? "REPAIRS" : (mode || "REPAIRS");
+  let m = (mode === "COMMERCIAL") ? "REPAIRS" : (mode || "REPAIRS");
+  if (m === "REPAIRS" && State.taxonomyMode === "SERVICE_PRODUCT_CORE") {
+    m = "REPAIRS_NON_PRODUCTS";
+  }
+  const isPrimary = (m === "REPAIRS" || m === "REPAIRS_NON_PRODUCTS");
+  const isProducts = (m === "PRODUCTS");
+  const isBrands = (m === "BRANDS");
+  const isBlog = (m === "BLOG");
+
   State.targetingMode = m;
   State.allAlternativesExpanded = false;
 
@@ -1266,28 +1475,33 @@ function switchTargetingMode(mode) {
   const btnBlog = document.getElementById("btnModeBlog");
   const pillsRep = document.getElementById("pillsRepairs");
   const pillsBrd = document.getElementById("pillsBrands");
+  const pillsProd = document.getElementById("pillsProducts");
   const pillsBlog = document.getElementById("pillsBlog");
 
-  if (btnRep) btnRep.classList.toggle("active", m === "REPAIRS");
-  if (btnBrd) btnBrd.classList.toggle("active", m === "BRANDS");
-  if (btnBlog) btnBlog.classList.toggle("active", m === "BLOG");
+  if (btnRep) btnRep.classList.toggle("active", isPrimary);
+  if (btnBrd) btnBrd.classList.toggle("active", isBrands || isProducts);
+  if (btnBlog) btnBlog.classList.toggle("active", isBlog);
 
-  if (pillsRep) pillsRep.style.display = m === "REPAIRS" ? "flex" : "none";
-  if (pillsBrd) pillsBrd.style.display = m === "BRANDS" ? "flex" : "none";
-  if (pillsBlog) pillsBlog.style.display = m === "BLOG" ? "flex" : "none";
+  if (pillsRep) pillsRep.style.display = isPrimary ? "flex" : "none";
+  if (pillsBrd) pillsBrd.style.display = isBrands ? "flex" : "none";
+  if (pillsProd) pillsProd.style.display = isProducts ? "flex" : "none";
+  if (pillsBlog) pillsBlog.style.display = isBlog ? "flex" : "none";
 
-  // Reset active pill & pillar dropdown when switching section
   const pillarSel = document.getElementById("pagePillarFilter");
   if (pillarSel) pillarSel.value = "ALL";
   const prioSel = document.getElementById("pagePriorityFilter");
   if (prioSel) prioSel.value = "ALL";
 
-  const activeContainer = m === "REPAIRS" ? pillsRep : (m === "BRANDS" ? pillsBrd : pillsBlog);
+  const activeContainer = isPrimary ? pillsRep : (isProducts ? pillsProd : (isBrands ? pillsBrd : pillsBlog));
   State.activePageTypeFilter = m;
   if (activeContainer) {
-    activeContainer.querySelectorAll(".pill-filter").forEach((b, idx) => {
-      b.classList.toggle("active", idx === 0);
-    });
+    const visiblePills = Array.from(activeContainer.querySelectorAll(".pill-filter")).filter(b => b.style.display !== "none");
+    activeContainer.querySelectorAll(".pill-filter").forEach(b => b.classList.remove("active"));
+    const targetPill = visiblePills.find(b => b.dataset.ptype === m) || visiblePills[0];
+    if (targetPill) {
+      targetPill.classList.add("active");
+      State.activePageTypeFilter = targetPill.dataset.ptype || m;
+    }
   }
 
   loadPageCentricMappings();
@@ -1394,20 +1608,48 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
       pillarSelect.value = currentVal;
     }
 
-    // Update Counters for all 3 sections
+    // Update Counters & dynamic taxonomy labels for all sections
     if (data.summary) {
       const s = data.summary;
+      const wasDefaultRepairs = (State.activePageTypeFilter === "REPAIRS");
+      applyArchitectureTaxonomy(s);
+
+      // If project uses SERVICE_PRODUCT_CORE and initial default filter was REPAIRS, normalize to REPAIRS_NON_PRODUCTS cleanly
+      if (wasDefaultRepairs && s.taxonomy_mode === "SERVICE_PRODUCT_CORE") {
+        State.targetingMode = "REPAIRS_NON_PRODUCTS";
+        State.activePageTypeFilter = "REPAIRS_NON_PRODUCTS";
+        const pillsRep = document.getElementById("pillsRepairs");
+        if (pillsRep) {
+          pillsRep.querySelectorAll(".pill-filter").forEach(b => b.classList.toggle("active", b.dataset.ptype === "REPAIRS_NON_PRODUCTS"));
+        }
+        return loadPageCentricMappings(autoInspectPageId);
+      }
+
       const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = formatNumber(val || 0); };
-      setTxt("countModeRepairs", s.repairs_total);
-      setTxt("countModeBrands", s.brands_total);
+      if (s.taxonomy_mode === "SERVICE_PRODUCT_CORE") {
+        setTxt("countModeRepairs", s.primary_non_products_total);
+        setTxt("countModeBrands", s.products_total);
+      } else {
+        setTxt("countModeRepairs", s.repairs_total);
+        setTxt("countModeBrands", s.brands_total);
+      }
       setTxt("countModeBlog", s.blog_articles);
 
       setTxt("countRepAll", s.repairs_total);
+      setTxt("countRepNonProdAll", s.primary_non_products_total);
+      setTxt("countRepServices", s.services_only_total);
+      setTxt("countRepCore", s.core_only_total);
       setTxt("countRepApp", s.repairs_appliances);
       setTxt("countRepCatBrand", s.repairs_cat_brand);
       setTxt("countRepOther", s.repairs_other);
       setTxt("countRepOpt", s.repairs_optimize);
       setTxt("countRepCreate", s.repairs_create);
+      setTxt("countSvcCoreOpt", s.primary_non_products_optimize);
+      setTxt("countSvcCoreCreate", s.primary_non_products_create);
+
+      setTxt("countProdAll", s.products_total);
+      setTxt("countProdOpt", s.products_optimize);
+      setTxt("countProdCreate", s.products_create);
 
       setTxt("countBrdAll", s.brands_total);
       setTxt("countBrdP1", s.brands_p1);
@@ -1458,7 +1700,7 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
 
       const prioBadge = !isBlog ? getClientPriorityBadge(p.client_priority, p.client_priority_fa) : "";
       const childrenBadge = (p.child_pages_count && p.child_pages_count > 0)
-        ? `<span class="badge-status active">${escapeHtml(_tx("{count} child pages", "{count} زیرمجموعه", { count: formatNumber(p.child_pages_count) }))}</span>`
+        ? `<span class="badge-status active">${escapeHtml(_tx("{count} child pages", "{count} زیرصفحه", { count: formatNumber(p.child_pages_count) }))}</span>`
         : "";
 
       const rawBadgeUrl = p.target_url_badge || p.target_url || p.proposed_url || p.existing_url || "";
@@ -1609,21 +1851,30 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
 // Bi-directional navigation helper: From keyword bank to target page (auto-selects exact section tab!)
 function navigateToTargetPage(pageId, siteSection = null) {
   switchKwSubTab("mappings");
-  if (siteSection && ["REPAIRS", "BRANDS", "BLOG"].includes(siteSection)) {
-    State.targetingMode = siteSection;
-    State.activePageTypeFilter = siteSection;
+  if (siteSection && ["REPAIRS", "REPAIRS_NON_PRODUCTS", "PRODUCTS", "BRANDS", "BLOG"].includes(siteSection)) {
+    const resolved = (siteSection === "REPAIRS" && State.taxonomyMode === "SERVICE_PRODUCT_CORE")
+      ? "REPAIRS_NON_PRODUCTS"
+      : siteSection;
+    State.targetingMode = resolved;
+    State.activePageTypeFilter = resolved;
+    const isPrimary = (resolved === "REPAIRS" || resolved === "REPAIRS_NON_PRODUCTS");
+    const isProducts = (resolved === "PRODUCTS");
+    const isBrands = (resolved === "BRANDS");
+    const isBlog = (resolved === "BLOG");
     const btnRep = document.getElementById("btnModeRepairs");
     const btnBrd = document.getElementById("btnModeBrands");
     const btnBlog = document.getElementById("btnModeBlog");
     const pillsRep = document.getElementById("pillsRepairs");
     const pillsBrd = document.getElementById("pillsBrands");
+    const pillsProd = document.getElementById("pillsProducts");
     const pillsBlog = document.getElementById("pillsBlog");
-    if (btnRep) btnRep.classList.toggle("active", siteSection === "REPAIRS");
-    if (btnBrd) btnBrd.classList.toggle("active", siteSection === "BRANDS");
-    if (btnBlog) btnBlog.classList.toggle("active", siteSection === "BLOG");
-    if (pillsRep) pillsRep.style.display = siteSection === "REPAIRS" ? "flex" : "none";
-    if (pillsBrd) pillsBrd.style.display = siteSection === "BRANDS" ? "flex" : "none";
-    if (pillsBlog) pillsBlog.style.display = siteSection === "BLOG" ? "flex" : "none";
+    if (btnRep) btnRep.classList.toggle("active", isPrimary);
+    if (btnBrd) btnBrd.classList.toggle("active", isBrands || isProducts);
+    if (btnBlog) btnBlog.classList.toggle("active", isBlog);
+    if (pillsRep) pillsRep.style.display = isPrimary ? "flex" : "none";
+    if (pillsBrd) pillsBrd.style.display = isBrands ? "flex" : "none";
+    if (pillsProd) pillsProd.style.display = isProducts ? "flex" : "none";
+    if (pillsBlog) pillsBlog.style.display = isBlog ? "flex" : "none";
   }
   const searchInput = document.getElementById("pageSearchInput");
   if (searchInput) searchInput.value = pageId;
@@ -3883,7 +4134,7 @@ function getArticleAuditSegmentBadge(segment, pageScope) {
     BLOG_EDUCATIONAL: { label: _tx("Blog • Educational", "وبلاگ • آموزشی"), color: "#0d9488", bg: "rgba(20,184,166,0.12)" },
     BLOG_EMPTY_SHELL_SOFT404: { label: _tx("Blog • Empty Shell (Soft 404)", "وبلاگ • صفحه خالی (Soft 404)"), color: "#dc2626", bg: "rgba(220,38,38,0.16)" },
     BLOG_OFFTOPIC_JUNK: { label: _tx("Blog • Off-topic / Junk", "وبلاگ • بی‌ربط/تبریک"), color: "#e11d48", bg: "rgba(244,63,94,0.12)" },
-    NON_BLOG_BRAND_AGENCY: { label: _tx("Non-Blog • Brand Agency", "غیربلاگ • نمایندگی برند"), color: "#059669", bg: "rgba(16,185,129,0.12)" },
+    NON_BLOG_BRAND_AGENCY: { label: _tx("Non-Blog • Brand Hub", "غیربلاگ • صفحه تخصصی برند"), color: "#059669", bg: "rgba(16,185,129,0.12)" },
     NON_BLOG_SUB_SERVICE: { label: _tx("Non-Blog • Commercial Sub-Service", "غیربلاگ • زیرسرویس تجاری"), color: "#d97706", bg: "rgba(245,158,11,0.12)" },
     NON_BLOG_SPARE_PARTS: { label: _tx("Non-Blog • Spare Parts", "غیربلاگ • قطعات یدکی"), color: "#ea580c", bg: "rgba(234,88,12,0.12)" },
     NON_BLOG_PORTFOLIO: { label: _tx("Non-Blog • Portfolio / Gallery", "غیربلاگ • نمونه‌کار/گالری"), color: "#7c3aed", bg: "rgba(139,92,246,0.12)" },
@@ -4512,27 +4763,39 @@ function _getLocalizedBriefCategoryLabel(cat) {
 
 function renderContentBriefCategories() {
   const cats = ContentBriefsState.categories || [];
+  const totalAll = ContentBriefsState.totalAll || 0;
   cats.forEach(c => {
     const cntEl = document.getElementById(`briefCatCount-${c.key}`);
     if (cntEl) cntEl.textContent = formatNumber(c.count || 0);
+    const btn = document.querySelector(`#briefCategoryTabs .btn-mode-tab[data-briefcat="${c.key}"]`);
+    if (btn) {
+      // Hide empty legacy/secondary tabs once a project has briefs unless actively selected
+      const show = totalAll === 0 || (c.count || 0) > 0 || c.key === ContentBriefsState.category;
+      btn.style.display = show ? "" : "none";
+      const lblSpan = btn.querySelector("span[data-i18n]");
+      if (lblSpan) lblSpan.textContent = `${_getLocalizedBriefCategoryLabel(c)} (`;
+    }
   });
+
+  // If the current category has 0 briefs while another category is populated, switch cleanly to the first populated one
+  const activeCat = cats.find(c => c.key === ContentBriefsState.category);
+  if (totalAll > 0 && activeCat && (activeCat.count || 0) === 0 && !ContentBriefsState.search) {
+    const firstPop = cats.find(c => (c.count || 0) > 0);
+    if (firstPop && firstPop.key !== ContentBriefsState.category) {
+      ContentBriefsState.category = firstPop.key;
+      return loadContentBriefs();
+    }
+  }
 
   document.querySelectorAll("#briefCategoryTabs .btn-mode-tab").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.briefcat === ContentBriefsState.category);
   });
 
-  const activeCat = cats.find(c => c.key === ContentBriefsState.category);
   const descEl = document.getElementById("briefCategoryDesc");
   if (descEl && activeCat) {
-    const fallbackDescEn = {
-      articles: "SEO & editorial optimization briefs for blog articles and informational guides.",
-      services: "Conversion-focused landing briefs for core service & commercial pages.",
-      brands: "Brand & sub-category landing briefs mapped to specific offerings.",
-      subservices: "Granular problem, modifier, and model landing briefs.",
-    };
     descEl.textContent = _isRtl()
       ? (activeCat.description || activeCat.description_fa || "")
-      : (activeCat.description_en || fallbackDescEn[activeCat.key] || activeCat.description || "");
+      : (activeCat.description_en || activeCat.description || "");
   }
 
   const btnCatZip = document.getElementById("btnDownloadCategoryBriefsZip");
@@ -5137,8 +5400,8 @@ function renderBriefLandingSectionHtml(brief, lb) {
     </tr>
   `).join("");
 
-  const convLinksRows = _renderLinkGroupRows(linksObj.conversion_and_sibling || linksObj.conversion_and_sibling_links, _tx("Landing / Order Page", "لندینگ / ثبت سفارش"));
-  const brandRows = _renderLinkGroupRows(linksObj.brand_pages || linksObj.child_brand_grid, _tx("Brand Landing", "لندینگ برند"));
+  const convLinksRows = _renderLinkGroupRows(linksObj.conversion_and_sibling || linksObj.conversion_and_sibling_links, _tx("Landing / Conversion Page", "لندینگ / صفحه تبدیل"));
+  const brandRows = _renderLinkGroupRows(linksObj.brand_pages || linksObj.child_brand_grid, _tx("Sub-Page Landing", "لندینگ زیرصفحه"));
   const relatedLandingRows = _renderLinkGroupRows(linksObj.related_landings, _tx("Related Landing", "لندینگ مرتبط"));
 
   const overlapHtml = (lb.do_not_overlap_with || [])
@@ -5218,7 +5481,7 @@ function renderBriefLandingSectionHtml(brief, lb) {
         </table>
       </div>` : ""}
       ${brandRows ? `
-      <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px;">${_tx("B) Brand / Sub-Service Landing Links", "ب) لینک لندینگ برندها / زیرصفحات تخصصی")}</div>
+      <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px;">${_tx("B) Specialized Child Landing Links", "ب) لینک لندینگ‌ها و زیرصفحات تخصصی")}</div>
       <div class="table-responsive" style="margin-bottom:${relatedLandingRows ? "12px" : "0"};">
         <table class="data-table">
           <thead><tr><th>${_tx("Anchor Text", "انکرتکست")}</th><th>${_tx("Target URL", "آدرس مقصد")}</th><th>${_tx("Placement", "محل درج")}</th></tr></thead>
@@ -5542,7 +5805,7 @@ function buildPlainLandingBriefText(brief) {
 
   const linkLines = [
     ...(linksObj.conversion_and_sibling || linksObj.conversion_and_sibling_links || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || ""}`),
-    ...(linksObj.brand_pages || linksObj.child_brand_grid || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || _tx("Brand Landing", "لندینگ برند")}`),
+    ...(linksObj.brand_pages || linksObj.child_brand_grid || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || _tx("Sub-Page Landing", "لندینگ زیرصفحه")}`),
     ...(linksObj.related_landings || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || _tx("Related Landing", "لندینگ مرتبط")}`),
   ];
   if (linkLines.length) {

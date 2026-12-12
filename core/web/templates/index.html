@@ -334,29 +334,29 @@
 </div>
 <!-- 3-Section Site Architecture Quick Cards -->
 <div class="arch-summary-grid" id="dashArchSummaryGrid">
-<button class="arch-card" onclick="window.jumpToArchitectureSection('REPAIRS')" type="button">
+<button class="arch-card" id="dashCardRepairs" onclick="window.jumpToArchitectureSection(this.dataset.targetSection || 'REPAIRS')" type="button">
 <div class="arch-card-head">
-<span class="arch-card-title" data-i18n="ui.k097">Services &amp; Core Pages</span>
+<span class="arch-card-title" data-i18n="ui.k097" id="dashTitleRepairs">Core &amp; Service Pages</span>
 <span class="arch-card-count" id="dashCountRepairs">--</span>
 </div>
-<div class="arch-card-meta" data-i18n="ui.k098" id="dashMetaRepairs">Priority service &amp; category landing pages, category + brand subpages, and supporting pages</div>
-<div class="arch-card-footer" data-i18n="ui.k099">Open Services Architecture →</div>
+<div class="arch-card-meta" data-i18n="ui.k098" id="dashMetaRepairs">Core commercial pages, service pillars, and supporting landing pages</div>
+<div class="arch-card-footer" data-i18n="ui.k099" id="dashFooterRepairs">Open Core Architecture →</div>
 </button>
-<button class="arch-card" onclick="window.jumpToArchitectureSection('BRANDS')" type="button">
+<button class="arch-card" id="dashCardBrands" onclick="window.jumpToArchitectureSection(this.dataset.targetSection || 'BRANDS')" type="button">
 <div class="arch-card-head">
-<span class="arch-card-title" data-i18n="ui.k100">Brands &amp; Hubs</span>
+<span class="arch-card-title" data-i18n="ui.k100" id="dashTitleBrands">Taxonomies &amp; Hubs</span>
 <span class="arch-card-count" id="dashCountBrands">--</span>
 </div>
-<div class="arch-card-meta" data-i18n="ui.k101" id="dashMetaBrands">Priority 1, 2, and 3 brand hub pages linked to their child pages</div>
-<div class="arch-card-footer" data-i18n="ui.k102">Open Brand Architecture →</div>
+<div class="arch-card-meta" data-i18n="ui.k101" id="dashMetaBrands">Products, brand hubs, or priority category clusters linked to child pages</div>
+<div class="arch-card-footer" data-i18n="ui.k102" id="dashFooterBrands">Open Section Architecture →</div>
 </button>
-<button class="arch-card" onclick="window.jumpToArchitectureSection('BLOG')" type="button">
+<button class="arch-card" id="dashCardBlog" onclick="window.jumpToArchitectureSection('BLOG')" type="button">
 <div class="arch-card-head">
-<span class="arch-card-title" data-i18n="ui.k103">Blog &amp; Articles</span>
+<span class="arch-card-title" data-i18n="ui.k103" id="dashTitleBlog">Blog &amp; Articles</span>
 <span class="arch-card-count" id="dashCountBlog">--</span>
 </div>
 <div class="arch-card-meta" data-i18n="ui.k104" id="dashMetaBlog">Live articles, 301 merges, rewrites, and new content opportunities</div>
-<div class="arch-card-footer" data-i18n="ui.k105">Open Blog Architecture →</div>
+<div class="arch-card-footer" data-i18n="ui.k105" id="dashFooterBlog">Open Blog Architecture →</div>
 </button>
 </div>
 <!-- Active Client Info & Direct Excel Deliverables -->
@@ -377,39 +377,50 @@
 <div class="view-header">
 <div class="view-title">
 <h2 data-i18n="ui.k109">Keywords &amp; Page Architecture</h2>
-<p data-i18n="ui.k110">Structured site architecture (Core Services, Brands, Blog), master keyword bank, and SEO title workbench</p>
+<p data-i18n="ui.k110" id="kwArchitectureSubtitle">Structured site architecture segmented by page role, master keyword bank, and SEO title workbench</p>
 </div>
 <div class="view-actions">
 <a class="btn-sheet-link" download="" href="#" id="btnDlMasterMapXlsx">Master Map XLSX</a>
-<a class="btn-sheet-link" download="" href="#" id="btnDlBrandsXlsx">Brands XLSX</a>
+<a class="btn-sheet-link" download="" href="#" id="btnDlBrandsXlsx" style="display:none;">Brands XLSX</a>
 <a class="btn-sheet-link" download="" href="#" id="btnDlBlogAuditXlsx">Blog Audit XLSX</a>
 </div>
 </div>
-<!-- Clean 3-Subtab Bar (No Cluttered 5-Tab Overload) -->
+<!-- Clean 3-Subtab Bar -->
 <div class="subtab-bar" role="tablist">
-<button class="subtab-btn kw-subtab active" data-i18n="ui.k111" data-sub="mappings" type="button">Page Architecture (Services / Brands / Blog)</button>
+<button class="subtab-btn kw-subtab active" data-i18n="ui.k111" data-sub="mappings" id="kwArchitectureSubtabBtn" type="button">Page Architecture</button>
 <button class="subtab-btn kw-subtab" data-i18n="ui.k112" data-sub="bank" type="button">Keyword Bank</button>
 <button class="subtab-btn kw-subtab" data-i18n="ui.k113" data-sub="selected-30" type="button">SEO Title &amp; H1 Workbench</button>
 </div>
 <!-- 2.1 Page Architecture (Default Active View) -->
 <div class="panel" id="kwSub-mappings">
-<!-- 3-Section Site Architecture Switcher -->
+<!-- Dynamic Site Architecture Switcher -->
 <div class="mode-switch-container">
-<button class="btn-mode-tab active" id="btnModeRepairs" onclick="switchTargetingMode('REPAIRS')" type="button"> <span data-i18n="ui.k114">Services &amp; Core Pages (</span><span id="countModeRepairs">0</span>)
+<button class="btn-mode-tab active" id="btnModeRepairs" onclick="switchTargetingMode(this.dataset.targetSection || 'REPAIRS')" type="button"> <span data-i18n="ui.k114" id="labelModeRepairs">Core &amp; Service Pages (</span><span id="countModeRepairs">0</span>)
               </button>
-<button class="btn-mode-tab" id="btnModeBrands" onclick="switchTargetingMode('BRANDS')" type="button"> <span data-i18n="ui.k115">Brands — Priority &amp; Other (</span><span id="countModeBrands">0</span>)
+<button class="btn-mode-tab" id="btnModeBrands" onclick="switchTargetingMode(this.dataset.targetSection || 'BRANDS')" type="button"> <span data-i18n="ui.k115" id="labelModeBrands">Hubs &amp; Products (</span><span id="countModeBrands">0</span>)
               </button>
-<button class="btn-mode-tab" id="btnModeBlog" onclick="switchTargetingMode('BLOG')" type="button"> <span data-i18n="ui.k116">Blog &amp; Articles (</span><span id="countModeBlog">0</span>)
+<button class="btn-mode-tab" id="btnModeBlog" onclick="switchTargetingMode('BLOG')" type="button"> <span data-i18n="ui.k116" id="labelModeBlog">Blog &amp; Articles (</span><span id="countModeBlog">0</span>)
               </button>
 </div>
-<!-- Section Pills: Repairs -->
+<!-- Section Pills: Primary Commercial / Core / Services -->
 <div class="pill-filters" id="pillsRepairs">
-<button class="pill-filter active" data-ptype="REPAIRS" id="pillRepAll" type="button"><span data-i18n="ui.k117">All Services (</span><span id="countRepAll">0</span>)</button>
+<button class="pill-filter active" data-ptype="REPAIRS" id="pillRepAll" type="button"><span data-i18n="ui.k117">All Pages (</span><span id="countRepAll">0</span>)</button>
+<button class="pill-filter" data-ptype="REPAIRS_NON_PRODUCTS" id="pillRepNonProdAll" style="display:none;" type="button"><span id="labelRepNonProdAll">All Services &amp; Core (</span><span id="countRepNonProdAll">0</span>)</button>
+<button class="pill-filter" data-ptype="REPAIRS_SERVICES" id="pillRepServices" style="display:none;" type="button"><span id="labelRepServices">Service Pillars (</span><span id="countRepServices">0</span>)</button>
+<button class="pill-filter" data-ptype="REPAIRS_CORE" id="pillRepCore" style="display:none;" type="button"><span id="labelRepCore">Core Pages (</span><span id="countRepCore">0</span>)</button>
 <button class="pill-filter" data-ptype="REPAIRS_APPLIANCES" id="pillRepApp" type="button"><span data-i18n="ui.k118">Primary Categories (</span><span id="countRepApp">0</span>)</button>
 <button class="pill-filter" data-ptype="REPAIRS_CAT_BRAND" id="pillRepCatBrand" type="button"><span data-i18n="ui.k119">Category + Brand (</span><span id="countRepCatBrand">0</span>)</button>
 <button class="pill-filter" data-ptype="REPAIRS_OTHER" id="pillRepOther" type="button"><span data-i18n="ui.k120">Other Existing (</span><span id="countRepOther">0</span>)</button>
 <button class="pill-filter" data-ptype="REPAIRS_OPTIMIZE" id="pillRepOpt" type="button"><span data-i18n="ui.k121">Live Existing (</span><span id="countRepOpt">0</span>)</button>
 <button class="pill-filter" data-ptype="REPAIRS_CREATE" id="pillRepCreate" type="button"><span data-i18n="ui.k122">New CREATE (</span><span id="countRepCreate">0</span>)</button>
+<button class="pill-filter" data-ptype="SERVICES_CORE_OPTIMIZE" id="pillSvcCoreOpt" style="display:none;" type="button"><span data-i18n="ui.k121">Live Existing (</span><span id="countSvcCoreOpt">0</span>)</button>
+<button class="pill-filter" data-ptype="SERVICES_CORE_CREATE" id="pillSvcCoreCreate" style="display:none;" type="button"><span data-i18n="ui.k122">New CREATE (</span><span id="countSvcCoreCreate">0</span>)</button>
+</div>
+<!-- Section Pills: Products / Projects -->
+<div class="pill-filters" id="pillsProducts" style="display:none;">
+<button class="pill-filter active" data-ptype="PRODUCTS" id="pillProdAll" type="button"><span id="labelProdAll">All Products &amp; Projects (</span><span id="countProdAll">0</span>)</button>
+<button class="pill-filter" data-ptype="PRODUCTS_OPTIMIZE" id="pillProdOpt" type="button"><span data-i18n="ui.k121">Live Existing (</span><span id="countProdOpt">0</span>)</button>
+<button class="pill-filter" data-ptype="PRODUCTS_CREATE" id="pillProdCreate" type="button"><span data-i18n="ui.k122">New CREATE (</span><span id="countProdCreate">0</span>)</button>
 </div>
 <!-- Section Pills: Brands -->
 <div class="pill-filters" id="pillsBrands" style="display:none;">
@@ -480,9 +491,9 @@
 <div class="panel" id="kwSub-bank" style="display:none;">
 <div class="mode-switch-container">
 <button class="btn-mode-tab active" id="btnBankSecAll" onclick="switchBankSection('ALL')" type="button"><span data-i18n="ui.k156">All Keywords (</span><span id="countBankAll">0</span>)</button>
-<button class="btn-mode-tab" id="btnBankSecRepairs" onclick="switchBankSection('REPAIRS')" type="button"><span data-i18n="ui.k114">Services &amp; Core Pages (</span><span id="countBankRepairs">0</span>)</button>
-<button class="btn-mode-tab" id="btnBankSecBrands" onclick="switchBankSection('BRANDS')" type="button"><span data-i18n="ui.k157">Brands (</span><span id="countBankBrands">0</span>)</button>
-<button class="btn-mode-tab" id="btnBankSecBlog" onclick="switchBankSection('BLOG')" type="button"><span data-i18n="ui.k158">Blog (</span><span id="countBankBlog">0</span>)</button>
+<button class="btn-mode-tab" id="btnBankSecRepairs" onclick="switchBankSection(this.dataset.targetSection || 'REPAIRS')" type="button"><span data-i18n="ui.k114" id="labelBankRepairs">Core &amp; Service Pages (</span><span id="countBankRepairs">0</span>)</button>
+<button class="btn-mode-tab" id="btnBankSecBrands" onclick="switchBankSection(this.dataset.targetSection || 'BRANDS')" type="button"><span data-i18n="ui.k157" id="labelBankBrands">Hubs &amp; Products (</span><span id="countBankBrands">0</span>)</button>
+<button class="btn-mode-tab" id="btnBankSecBlog" onclick="switchBankSection('BLOG')" type="button"><span data-i18n="ui.k158" id="labelBankBlog">Blog (</span><span id="countBankBlog">0</span>)</button>
 </div>
 <div class="filter-bar">
 <input class="search-input" data-i18n-placeholder="ui.k030" dir="auto" id="kwSearchInput" placeholder="Search keyword..." type="text"/>

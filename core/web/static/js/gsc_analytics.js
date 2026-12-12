@@ -1127,9 +1127,9 @@
         </div>
 
         <div class="gsc-filter-group">
-          <label for="gscPerfDevice">${tx("Device:", "دستگاه:")}</label>
+          <label for="gscPerfDevice">${tx("Client Device:", "دستگاه کاربر:")}</label>
           <select id="gscPerfDevice" class="select-filter">
-            <option value="ALL" ${GscState.device === "ALL" ? "selected" : ""}>${tx("All Devices", "همه‌ی دستگاه‌ها")}</option>
+            <option value="ALL" ${GscState.device === "ALL" ? "selected" : ""}>${tx("All Client Devices", "همه دستگاه‌ها (موبایل/دسکتاپ)")}</option>
             <option value="MOBILE" ${GscState.device === "MOBILE" ? "selected" : ""}>${tx("Mobile", "موبایل")}</option>
             <option value="DESKTOP" ${GscState.device === "DESKTOP" ? "selected" : ""}>${tx("Desktop", "دسکتاپ")}</option>
             <option value="TABLET" ${GscState.device === "TABLET" ? "selected" : ""}>${tx("Tablet", "تبلت")}</option>

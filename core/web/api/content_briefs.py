@@ -1,6 +1,6 @@
 """
 SerpTect — Content Briefs Hub & Writer DOCX Export API
-Provides categorized content briefs (Articles, Devices, Brands, Device+Brand, Other)
+Provides categorized content briefs (Articles, Core Services/Products, Brands, Category+Brand, Landing Pages)
 with full in-UI viewing (no download required) and writer-tailored v3.0 monochrome RTL .docx generation.
 """
 
@@ -25,11 +25,41 @@ from core.security.path_guard import PathGuard
 router = APIRouter(prefix="/api/v1/projects/{tenant_slug}/content-briefs", tags=["Content Briefs"])
 
 BRIEF_CATEGORIES = [
-    {"key": "articles", "label_fa": "Articles & Blog", "description": "Content briefs for writing and updating educational and troubleshooting blog articles"},
-    {"key": "devices", "label_fa": "Core Products & Services", "description": "Content briefs for core commercial and service landing pages"},
-    {"key": "brands", "label_fa": "Brand Pages", "description": "Content briefs for priority brand hub pages"},
-    {"key": "device_brands", "label_fa": "Product + Brand", "description": "Content briefs for product-brand combination landing pages"},
-    {"key": "landings", "label_fa": "Other Landing Pages", "description": "Static pages and custom conversion landings"},
+    {
+        "key": "articles",
+        "label_en": "Articles & Blog",
+        "label_fa": "مقالات و وبلاگ",
+        "description": "بریف‌های محتوایی برای نگارش و به‌روزرسانی مقالات و راهنماهای وبلاگ",
+        "description_en": "Content briefs for writing and updating editorial articles and guides",
+    },
+    {
+        "key": "devices",
+        "label_en": "Core Products & Services",
+        "label_fa": "خدمات و محصولات اصلی",
+        "description": "بریف‌های لندینگ و صفحات تجاری برای خدمات، ستون‌های تخصصی و محصولات اصلی",
+        "description_en": "Content briefs for core commercial and service landing pages",
+    },
+    {
+        "key": "brands",
+        "label_en": "Brand Hubs",
+        "label_fa": "هاب برندها",
+        "description": "بریف‌های صفحات هاب برند و دسته‌بندی‌های مرتبط با برند",
+        "description_en": "Content briefs for priority brand hub pages",
+    },
+    {
+        "key": "device_brands",
+        "label_en": "Category + Brand",
+        "label_fa": "ترکیب دسته + برند",
+        "description": "بریف‌های صفحات فرود ترکیبی دسته و برند",
+        "description_en": "Content briefs for category-brand combination landing pages",
+    },
+    {
+        "key": "landings",
+        "label_en": "Landing & Core Pages",
+        "label_fa": "صفحات پایه و فرود",
+        "description": "صفحات معرفی، درباره ما، تماس با ما، نمونه‌کارها و لندینگ‌های تبدیلی",
+        "description_en": "Core brand pages, case studies, about/contact, and conversion landings",
+    },
 ]
 
 VALID_CATEGORY_KEYS = {c["key"] for c in BRIEF_CATEGORIES}
@@ -245,7 +275,7 @@ def download_all_briefs_zip(
     if not is_all and cat_filter not in VALID_CATEGORY_KEYS:
         raise HTTPException(status_code=400, detail=f"Invalid category '{cat_filter}'")
 
-    cat_labels = {c["key"]: c["label_fa"] for c in BRIEF_CATEGORIES}
+    cat_labels = {c["key"]: (c.get("label_en") or c["label_fa"]) for c in BRIEF_CATEGORIES}
     priority_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
     matched_records: List[Dict[str, Any]] = []
     q = search.strip().lower() if (search and search.strip()) else ""
