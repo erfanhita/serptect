@@ -8,6 +8,8 @@
   "use strict";
 
   const StudioState = {
+    loadedTenant: null,
+    loadSeq: 0,
     activeSubTab: "pages",
     selectedRunId: null,
     runs: [],
@@ -36,7 +38,7 @@
   };
 
   function getTenant() {
-    return (window.State && window.State.activeTenant) || "demo_tenant";
+    return (window.State && window.State.activeTenant) || "";
   }
 
   function esc(v) {
@@ -49,23 +51,52 @@
       .replace(/'/g, "&#39;");
   }
 
+  function tx(en, fa, vars) {
+    if (window.SerpTectI18n && typeof window.SerpTectI18n.tx === "function") {
+      return window.SerpTectI18n.tx(en, fa, vars);
+    }
+    if (!vars || typeof en !== "string") return en;
+    return en.replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) =>
+      Object.prototype.hasOwnProperty.call(vars, k) && vars[k] !== undefined && vars[k] !== null
+        ? String(vars[k])
+        : m
+    );
+  }
+
   function fmtNum(n) {
-    if (n === null || n === undefined || Number.isNaN(Number(n))) return "۰";
-    return Number(n).toLocaleString("fa-IR");
+    const val = n === null || n === undefined || n === "" || Number.isNaN(Number(n)) ? 0 : Number(n);
+    if (window.SerpTectI18n && typeof window.SerpTectI18n.formatNumber === "function") {
+      return window.SerpTectI18n.formatNumber(val);
+    }
+    return val.toLocaleString("en-US");
+  }
+
+  function fmtDec(n, maxDecimals) {
+    const val = n === null || n === undefined || n === "" || Number.isNaN(Number(n)) ? 0 : Number(n);
+    if (window.SerpTectI18n && typeof window.SerpTectI18n.formatDecimal === "function") {
+      return window.SerpTectI18n.formatDecimal(val, maxDecimals);
+    }
+    return val.toFixed(typeof maxDecimals === "number" ? maxDecimals : 1);
   }
 
   function fmtDate(iso) {
-    if (!iso) return "ثبت نشده";
+    if (!iso) return tx("Not recorded", "ثبت نشده");
+    if (window.SerpTectI18n && typeof window.SerpTectI18n.formatDateTime === "function") {
+      return window.SerpTectI18n.formatDateTime(iso);
+    }
     try {
       const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return esc(iso);
+      if (Number.isNaN(d.getTime())) return String(iso);
+      const locale =
+        (window.SerpTectI18n && typeof window.SerpTectI18n.getLocale === "function" && window.SerpTectI18n.getLocale()) ||
+        "en-US";
       return (
-        d.toLocaleDateString("fa-IR") +
+        d.toLocaleDateString(locale) +
         " — " +
-        d.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" })
+        d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
       );
     } catch {
-      return esc(iso);
+      return String(iso);
     }
   }
 
@@ -111,31 +142,33 @@
   function severityBadge(sev) {
     const s = String(sev || "INFO").toUpperCase();
     let tone = "info";
-    let label = "اطلاعات";
+    let label = tx("Info", "اطلاعات");
     if (s === "CRITICAL" || s === "HIGH") {
       tone = "danger";
-      label = s === "CRITICAL" ? "بحرانی" : "بالا";
+      label = s === "CRITICAL" ? tx("Critical", "بحرانی") : tx("High", "بالا");
     } else if (s === "WARNING" || s === "MEDIUM") {
       tone = "warning";
-      label = "هشدار";
+      label = tx("Warning", "هشدار");
     }
-    return `<span class="cs-pill cs-tone-${tone}">${label} (<bdi dir="ltr">${esc(s)}</bdi>)</span>`;
+    return `<span class="cs-pill cs-tone-${tone}">${esc(label)} (<bdi dir="ltr">${esc(s)}</bdi>)</span>`;
   }
 
-  async function apiGet(path) {
-    const res = await fetch(`/api/v1/projects/${getTenant()}/technical${path}`, { cache: "no-store" });
+  async function apiGet(path, tenantOverride) {
+    const t = encodeURIComponent(tenantOverride || getTenant());
+    const res = await fetch(`/api/v1/projects/${t}/technical${path}`, { cache: "no-store" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
     return data;
   }
 
-  async function apiPost(path, body) {
+  async function apiPost(path, body, tenantOverride) {
     const opts = { method: "POST" };
     if (body !== undefined) {
       opts.headers = { "Content-Type": "application/json" };
       opts.body = JSON.stringify(body);
     }
-    const res = await fetch(`/api/v1/projects/${getTenant()}/technical${path}`, opts);
+    const t = encodeURIComponent(tenantOverride || getTenant());
+    const res = await fetch(`/api/v1/projects/${t}/technical${path}`, opts);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
     return data;
@@ -151,30 +184,49 @@
     const mig = f.url_migration || null;
 
     const runSummary = run
-      ? `${fmtNum(run.urls_crawled || 0)} صفحه (${fmtDate(run.completed_at || run.started_at)})`
-      : "هنوز خزش ثبت نشده";
+      ? tx("{count} pages ({date})", "{count} صفحه ({date})", {
+          count: fmtNum(run.urls_crawled || 0),
+          date: fmtDate(run.completed_at || run.started_at),
+        })
+      : tx("No crawl recorded yet", "هنوز خزش ثبت نشده");
 
-    let tagSummary = "نیازمند بررسی";
+    let tagSummary = tx("Needs check", "نیازمند بررسی");
     let tagTone = "neutral";
     if (tags) {
       const pending = Number(tags.still_exists_count || 0);
       const urgent = Number(tags.deleted_needs_301_count || 0);
       const redir = Number(tags.redirected_301_count || 0);
       const delOk = Number(tags.deleted_success_count || 0);
-      tagSummary = `${fmtNum(delOk)} حذف · ${fmtNum(urgent)} نیازمند ۳۰۱ · ${fmtNum(redir)} ریدایرکت فعال · ${fmtNum(pending)} باقی‌مانده`;
+      tagSummary = tx(
+        "{delOk} deleted · {urgent} needs 301 · {redir} active redirects · {pending} remaining",
+        "{delOk} حذف · {urgent} نیازمند ۳۰۱ · {redir} ریدایرکت فعال · {pending} باقی‌مانده",
+        {
+          delOk: fmtNum(delOk),
+          urgent: fmtNum(urgent),
+          redir: fmtNum(redir),
+          pending: fmtNum(pending),
+        }
+      );
       tagTone = pending === 0 ? (urgent > 0 ? "warning" : "success") : "danger";
     }
 
     const smSummary = sm && sm.total_urls !== undefined
-      ? `${fmtNum(sm.total_urls)} آدرس (${fmtDate(sm.fetched_at_utc)})`
-      : "سایت‌مپ زنده همگام نشده";
+      ? tx("{count} URLs ({date})", "{count} آدرس ({date})", {
+          count: fmtNum(sm.total_urls),
+          date: fmtDate(sm.fetched_at_utc),
+        })
+      : tx("Live sitemap not synced", "سایت‌مپ زنده همگام نشده");
 
-    let migSummary = "ساخته نشده";
+    let migSummary = tx("Not generated", "ساخته نشده");
     let migTone = "neutral";
     if (mig && mig.final_new_site_pages_count !== undefined) {
       migSummary = mig.passed
-        ? `QA تاییدشده · ${fmtNum(mig.redirects_301_count || 0)} ریدایرکت ۳۰۱`
-        : `نیازمند بررسی (${fmtNum(mig.live_crawled_200_missing_count || 0)} آدرس پوشش‌داده‌نشده)`;
+        ? tx("QA passed · {count} 301 redirects", "QA تاییدشده · {count} ریدایرکت ۳۰۱", {
+            count: fmtNum(mig.redirects_301_count || 0),
+          })
+        : tx("Needs review ({count} uncovered URLs)", "نیازمند بررسی ({count} آدرس پوشش‌داده‌نشده)", {
+            count: fmtNum(mig.live_crawled_200_missing_count || 0),
+          });
       migTone = mig.passed ? "success" : "danger";
     }
 
@@ -182,28 +234,28 @@
       <div class="cs-freshness-items">
         <div class="cs-fresh-pill">
           <span class="cs-fresh-dot cs-tone-${run ? "success" : "neutral"}"></span>
-          <span class="cs-fresh-label">آخرین خزش:</span>
+          <span class="cs-fresh-label">${esc(tx("Last crawl:", "آخرین خزش:"))}</span>
           <span class="cs-fresh-val cs-num">${esc(runSummary)}</span>
         </div>
         <div class="cs-fresh-pill">
           <span class="cs-fresh-dot cs-tone-${tagTone}"></span>
-          <span class="cs-fresh-label">وضعیت زنده تگ‌ها:</span>
+          <span class="cs-fresh-label">${esc(tx("Live tags status:", "وضعیت زنده تگ‌ها:"))}</span>
           <span class="cs-fresh-val cs-num">${esc(tagSummary)}</span>
         </div>
         <div class="cs-fresh-pill">
           <span class="cs-fresh-dot cs-tone-${sm ? "success" : "neutral"}"></span>
-          <span class="cs-fresh-label">سایت‌مپ زنده:</span>
+          <span class="cs-fresh-label">${esc(tx("Live sitemap:", "سایت‌مپ زنده:"))}</span>
           <span class="cs-fresh-val cs-num">${esc(smSummary)}</span>
         </div>
         <div class="cs-fresh-pill">
           <span class="cs-fresh-dot cs-tone-${migTone}"></span>
-          <span class="cs-fresh-label">مهاجرت URL:</span>
+          <span class="cs-fresh-label">${esc(tx("URL migration:", "مهاجرت URL:"))}</span>
           <span class="cs-fresh-val cs-num">${esc(migSummary)}</span>
         </div>
       </div>
       <button type="button" id="btnSyncAllLive" class="btn btn-secondary btn-sm cs-btn-icon">
         ${svgIcon("sync")}
-        <span>همگام‌سازی کامل با سایت زنده</span>
+        <span>${esc(tx("Full live site sync", "همگام‌سازی کامل با سایت زنده"))}</span>
       </button>
     `;
 
@@ -222,7 +274,7 @@
 
     const runs = StudioState.runs || [];
     if (runs.length === 0) {
-      sel.innerHTML = `<option value="">بدون تاریخچه خزش</option>`;
+      sel.innerHTML = `<option value="">${esc(tx("No crawl history", "بدون تاریخچه خزش"))}</option>`;
     } else {
       sel.innerHTML = runs
         .map((r) => {
@@ -230,7 +282,7 @@
           const dt = fmtDate(r.started_at || r.completed_at);
           const count = fmtNum(r.urls_crawled || 0);
           const st = r.status || "COMPLETED";
-          return `<option value="${esc(id)}" ${id === StudioState.selectedRunId ? "selected" : ""}>${esc(r.engine || "SCRAPY_SEO")} — ${count} صفحه (${esc(st)}) | ${esc(dt)}</option>`;
+          return `<option value="${esc(id)}" ${id === StudioState.selectedRunId ? "selected" : ""}>${esc(r.engine || "SCRAPY_SEO")} — ${esc(tx("{count} pages", "{count} صفحه", { count }))} (${esc(st)}) | ${esc(dt)}</option>`;
         })
         .join("");
     }
@@ -250,13 +302,13 @@
     if (badgeEl) {
       if (activeRun) {
         badgeEl.className = "cs-status-chip cs-tone-info";
-        badgeEl.textContent = "خزش در حال اجرا";
+        badgeEl.textContent = tx("Crawl running", "خزش در حال اجرا");
       } else if (currentRun) {
         badgeEl.className = `cs-status-chip cs-tone-${currentRun.status === "FAILED" ? "danger" : "success"}`;
-        badgeEl.textContent = `${currentRun.engine || "SCRAPY_SEO"} · ${fmtNum(currentRun.urls_crawled || 0)} صفحه`;
+        badgeEl.textContent = `${currentRun.engine || "SCRAPY_SEO"} · ${tx("{count} pages", "{count} صفحه", { count: fmtNum(currentRun.urls_crawled || 0) })}`;
       } else {
         badgeEl.className = "cs-status-chip cs-tone-neutral";
-        badgeEl.textContent = "خزشگر آماده";
+        badgeEl.textContent = tx("Crawler ready", "خزشگر آماده");
       }
     }
 
@@ -270,7 +322,7 @@
         runs
           .map(
             (r) =>
-              `<option value="${esc(r.run_id)}" ${r.run_id === selectedVal ? "selected" : ""}>${esc(r.run_id)} (${fmtNum(r.urls_crawled || 0)} صفحه — ${fmtDate(r.started_at)})</option>`
+              `<option value="${esc(r.run_id)}" ${r.run_id === selectedVal ? "selected" : ""}>${esc(r.run_id)} (${esc(tx("{count} pages", "{count} صفحه", { count: fmtNum(r.urls_crawled || 0) }))} — ${esc(fmtDate(r.started_at))})</option>`
           )
           .join("");
       diffOld.innerHTML = optsHtml(curOld);
@@ -305,7 +357,7 @@
     const lg = StudioState.linkGraphData || {};
     const orphans = (lg.orphan_pages || []).length;
     const depthVals = Object.values(lg.click_depths || {}).map(Number).filter((x) => !Number.isNaN(x));
-    const avgDepth = depthVals.length ? (depthVals.reduce((a, b) => a + b, 0) / depthVals.length).toFixed(1) : "۰";
+    const avgDepth = depthVals.length ? fmtDec(depthVals.reduce((a, b) => a + b, 0) / depthVals.length, 1) : fmtNum(0);
 
     const checks = StudioState.checks || {};
     const scrapyEng = checks.engines?.scrapy_seo || {};
@@ -315,7 +367,7 @@
 
     grid.innerHTML = `
       <div class="stat-card cs-kpi-card">
-        <div class="stat-label">کل صفحات خزش‌شده</div>
+        <div class="stat-label">${esc(tx("Total Crawled Pages", "کل صفحات خزش‌شده"))}</div>
         <div class="stat-value cs-num">${fmtNum(total)}</div>
         <div class="cs-kpi-breakdown cs-num">
           <span class="cs-tone-success">2xx: ${fmtNum(s2)}</span>
@@ -325,29 +377,29 @@
         </div>
       </div>
       <div class="stat-card cs-kpi-card ${idxPct < 50 && total > 0 ? "amber" : "emerald"}">
-        <div class="stat-label">نرخ ایندکس‌پذیری</div>
-        <div class="stat-value cs-num"><bdi dir="ltr">${idxPct}%</bdi></div>
-        <div class="stat-desc cs-num">${fmtNum(idxCount)} ایندکس‌پذیر · ${fmtNum(nonIdx)} غیرایندکس</div>
+        <div class="stat-label">${esc(tx("Indexability Rate", "نرخ ایندکس‌پذیری"))}</div>
+        <div class="stat-value cs-num"><bdi dir="ltr">${fmtNum(idxPct)}%</bdi></div>
+        <div class="stat-desc cs-num">${esc(tx("{idx} indexable · {nonIdx} non-indexable", "{idx} ایندکس‌پذیر · {nonIdx} غیرایندکس", { idx: fmtNum(idxCount), nonIdx: fmtNum(nonIdx) }))}</div>
       </div>
       <div class="stat-card cs-kpi-card ${critCount > 0 ? "rose" : "emerald"}">
-        <div class="stat-label">یافته‌های فنی و بحرانی</div>
+        <div class="stat-label">${esc(tx("Technical & Critical Findings", "یافته‌های فنی و بحرانی"))}</div>
         <div class="stat-value cs-num">${fmtNum(findings.total_findings ?? 0)}</div>
-        <div class="stat-desc cs-num">${fmtNum(critCount)} بحرانی · ${fmtNum(warnCount)} هشدار</div>
+        <div class="stat-desc cs-num">${esc(tx("{crit} critical · {warn} warning", "{crit} بحرانی · {warn} هشدار", { crit: fmtNum(critCount), warn: fmtNum(warnCount) }))}</div>
       </div>
       <div class="stat-card cs-kpi-card ${chainsCount > 0 || loopsCount > 0 ? "amber" : ""}">
-        <div class="stat-label">گام‌ها و زنجیره‌های ریدایرکت</div>
+        <div class="stat-label">${esc(tx("Redirect Hops & Chains", "گام‌ها و زنجیره‌های ریدایرکت"))}</div>
         <div class="stat-value cs-num">${fmtNum(totalHops)}</div>
-        <div class="stat-desc cs-num">${fmtNum(chainsCount)} زنجیره چندگامی · ${fmtNum(loopsCount)} حلقه</div>
+        <div class="stat-desc cs-num">${esc(tx("{chains} multi-hop chains · {loops} loops", "{chains} زنجیره چندگامی · {loops} حلقه", { chains: fmtNum(chainsCount), loops: fmtNum(loopsCount) }))}</div>
       </div>
       <div class="stat-card cs-kpi-card ${orphans > 10 ? "amber" : ""}">
-        <div class="stat-label">گراف لینک داخلی</div>
+        <div class="stat-label">${esc(tx("Internal Link Graph", "گراف لینک داخلی"))}</div>
         <div class="stat-value cs-num">${fmtNum(lg.total_internal_links ?? 0)}</div>
-        <div class="stat-desc cs-num">${fmtNum(orphans)} صفحه یتیم · میانگین عمق <bdi dir="ltr">${esc(avgDepth)}</bdi></div>
+        <div class="stat-desc cs-num">${esc(tx("{orphans} orphan pages · Avg depth", "{orphans} صفحه یتیم · میانگین عمق", { orphans: fmtNum(orphans) }))} <bdi dir="ltr">${esc(avgDepth)}</bdi></div>
       </div>
       <div class="stat-card cs-kpi-card emerald">
-        <div class="stat-label">موتور اصلی خزش</div>
+        <div class="stat-label">${esc(tx("Primary Crawl Engine", "موتور اصلی خزش"))}</div>
         <div class="stat-value cs-engine-title"><bdi dir="ltr">ScrapySeoEngine</bdi></div>
-        <div class="stat-desc cs-num">نسخه <bdi dir="ltr">${esc(scrapyEng.version || "-")}</bdi> · JS: <bdi dir="ltr">${esc(pwEng.status || "-")}</bdi>${runSec ? ` · ${fmtNum(runSec)} ثانیه` : ""}</div>
+        <div class="stat-desc cs-num">${esc(tx("Version", "نسخه"))} <bdi dir="ltr">${esc(scrapyEng.version || "-")}</bdi> · JS: <bdi dir="ltr">${esc(pwEng.status || "-")}</bdi>${runSec ? ` · ${esc(tx("{sec}s", "{sec} ثانیه", { sec: fmtNum(runSec) }))}` : ""}</div>
       </div>
     `;
   }
@@ -362,10 +414,10 @@
     const pages = data.pages || [];
     const total = data.total_pages || 0;
 
-    if (countEl) countEl.textContent = `${fmtNum(total)} صفحه منطبق`;
+    if (countEl) countEl.textContent = tx("{count} matching pages", "{count} صفحه منطبق", { count: fmtNum(total) });
 
     if (pages.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="cs-empty-cell">صفحه‌ای با این فیلترها در این خزش ثبت نشده است.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="cs-empty-cell">${esc(tx("No pages match these filters in this crawl.", "صفحه‌ای با این فیلترها در این خزش ثبت نشده است."))}</td></tr>`;
       if (pagEl) pagEl.innerHTML = "";
       return;
     }
@@ -374,7 +426,7 @@
       .map((p, idx) => {
         const sd = p.structured_data || {};
         const decUrl = decodeUrlDisplay(p.url);
-        const title = p.title || "(بدون عنوان)";
+        const title = p.title || tx("(No title)", "(بدون عنوان)");
         const h1Text = Array.isArray(p.h1) && p.h1.length > 0 ? p.h1[0] : "—";
         const idxStatus = sd.indexability || "Indexable";
         const isIdx = idxStatus === "Indexable";
@@ -389,23 +441,23 @@
             <td class="cs-url-cell">
               <div class="cs-url-main"><bdi dir="ltr">${esc(decUrl)}</bdi></div>
               <div class="cs-url-sub">
-                <span>عمق <span class="cs-num">${fmtNum(depth)}</span></span>
-                <span>لینک ورودی <span class="cs-num">${fmtNum(inlinks)}</span></span>
+                <span>${esc(tx("Depth", "عمق"))} <span class="cs-num">${fmtNum(depth)}</span></span>
+                <span>${esc(tx("Inlinks", "لینک ورودی"))} <span class="cs-num">${fmtNum(inlinks)}</span></span>
                 <span><bdi dir="ltr">${esc(ttfb)}</bdi></span>
               </div>
             </td>
             <td class="cs-num">${statusBadge(p.status_code)}</td>
             <td>
-              <span class="cs-pill cs-tone-${isIdx ? "success" : "warning"}">${isIdx ? "ایندکس‌پذیر" : esc(idxStatus)}</span>
+              <span class="cs-pill cs-tone-${isIdx ? "success" : "warning"}">${isIdx ? esc(tx("Indexable", "ایندکس‌پذیر")) : esc(idxStatus)}</span>
             </td>
             <td class="cs-title-cell">
               <div class="cs-ellipsis" title="${esc(title)}">${esc(title)}</div>
-              <div class="cs-meta-sub cs-num">${fmtNum(sd.title_length || title.length)} کاراکتر</div>
+              <div class="cs-meta-sub cs-num">${esc(tx("{count} chars", "{count} کاراکتر", { count: fmtNum(sd.title_length || title.length) }))}</div>
             </td>
             <td class="cs-h1-cell"><div class="cs-ellipsis" title="${esc(h1Text)}">${esc(h1Text)}</div></td>
             <td class="cs-num">${fmtNum(sd.word_count || 0)}</td>
             <td class="cs-num">
-              ${issues.length > 0 ? `<span class="cs-pill cs-tone-danger">${fmtNum(issues.length)} خطا</span>` : `<span class="cs-pill cs-tone-success">سالم</span>`}
+              ${issues.length > 0 ? `<span class="cs-pill cs-tone-danger">${esc(tx("{count} issues", "{count} خطا", { count: fmtNum(issues.length) }))}</span>` : `<span class="cs-pill cs-tone-success">${esc(tx("Healthy", "سالم"))}</span>`}
             </td>
           </tr>
         `;
@@ -425,10 +477,10 @@
       const hasPrev = StudioState.pagesOffset > 0;
       const hasNext = StudioState.pagesOffset + pages.length < total;
       pagEl.innerHTML = `
-        <span class="cs-pag-info cs-num">نمایش ${fmtNum(start)} تا ${fmtNum(end)} از ${fmtNum(total)}</span>
+        <span class="cs-pag-info cs-num">${esc(tx("Showing {start}–{end} of {total}", "نمایش {start} تا {end} از {total}", { start: fmtNum(start), end: fmtNum(end), total: fmtNum(total) }))}</span>
         <div class="cs-pag-btns">
-          <button type="button" id="csBtnPrevPage" class="btn btn-secondary btn-sm" ${hasPrev ? "" : "disabled"}>صفحه قبل</button>
-          <button type="button" id="csBtnNextPage" class="btn btn-secondary btn-sm" ${hasNext ? "" : "disabled"}>صفحه بعد</button>
+          <button type="button" id="csBtnPrevPage" class="btn btn-secondary btn-sm" ${hasPrev ? "" : "disabled"}>${esc(tx("Previous", "صفحه قبل"))}</button>
+          <button type="button" id="csBtnNextPage" class="btn btn-secondary btn-sm" ${hasNext ? "" : "disabled"}>${esc(tx("Next", "صفحه بعد"))}</button>
         </div>
       `;
       const prevBtn = document.getElementById("csBtnPrevPage");
@@ -468,50 +520,50 @@
       <div class="cs-insp-header-url">
         <div class="cs-insp-badges">
           ${statusBadge(page.status_code)}
-          <span class="cs-pill cs-tone-${sd.indexability === "Indexable" ? "success" : "warning"}">${esc(sd.indexability || "Indexable")}</span>
+          <span class="cs-pill cs-tone-${sd.indexability === "Indexable" ? "success" : "warning"}">${sd.indexability === "Indexable" || !sd.indexability ? esc(tx("Indexable", "ایندکس‌پذیر")) : esc(sd.indexability)}</span>
           ${sd.js_rendered ? '<span class="cs-pill cs-tone-info">JS Rendered</span>' : ""}
-          ${sd.in_sitemap ? '<span class="cs-pill cs-tone-success">در سایت‌مپ</span>' : '<span class="cs-pill cs-tone-neutral">خارج از سایت‌مپ</span>'}
+          ${sd.in_sitemap ? `<span class="cs-pill cs-tone-success">${esc(tx("In Sitemap", "در سایت‌مپ"))}</span>` : `<span class="cs-pill cs-tone-neutral">${esc(tx("Not in Sitemap", "خارج از سایت‌مپ"))}</span>`}
         </div>
         <a href="${esc(page.url)}" target="_blank" rel="noopener noreferrer" class="cs-insp-link">
           <bdi dir="ltr">${esc(decodeUrlDisplay(page.url))}</bdi>
           ${svgIcon("external")}
         </a>
-        ${page.redirect_url ? `<div class="cs-insp-redir">مقصد ریدایرکت: <bdi dir="ltr">${esc(decodeUrlDisplay(page.redirect_url))}</bdi></div>` : ""}
+        ${page.redirect_url ? `<div class="cs-insp-redir">${esc(tx("Redirect target:", "مقصد ریدایرکت:"))} <bdi dir="ltr">${esc(decodeUrlDisplay(page.redirect_url))}</bdi></div>` : ""}
       </div>
 
       <div class="cs-insp-metrics cs-num">
-        <div class="cs-insp-metric"><span>عمق خزش</span><strong>${fmtNum(sd.crawl_depth ?? 0)}</strong></div>
-        <div class="cs-insp-metric"><span>لینک ورودی</span><strong>${fmtNum(sd.inlinks_count ?? 0)}</strong></div>
-        <div class="cs-insp-metric"><span>لینک خروجی</span><strong>${fmtNum(sd.outlinks_count ?? 0)}</strong></div>
-        <div class="cs-insp-metric"><span>تعداد کلمه</span><strong>${fmtNum(sd.word_count ?? 0)}</strong></div>
-        <div class="cs-insp-metric"><span>زمان پاسخ</span><strong><bdi dir="ltr">${page.response_time_ms ? `${Math.round(page.response_time_ms)}ms` : "-"}</bdi></strong></div>
-        <div class="cs-insp-metric"><span>تصویر بدون Alt</span><strong>${fmtNum(sd.images_missing_alt ?? 0)}</strong></div>
+        <div class="cs-insp-metric"><span>${esc(tx("Crawl Depth", "عمق خزش"))}</span><strong>${fmtNum(sd.crawl_depth ?? 0)}</strong></div>
+        <div class="cs-insp-metric"><span>${esc(tx("Inlinks", "لینک ورودی"))}</span><strong>${fmtNum(sd.inlinks_count ?? 0)}</strong></div>
+        <div class="cs-insp-metric"><span>${esc(tx("Outlinks", "لینک خروجی"))}</span><strong>${fmtNum(sd.outlinks_count ?? 0)}</strong></div>
+        <div class="cs-insp-metric"><span>${esc(tx("Word Count", "تعداد کلمه"))}</span><strong>${fmtNum(sd.word_count ?? 0)}</strong></div>
+        <div class="cs-insp-metric"><span>${esc(tx("Response Time", "زمان پاسخ"))}</span><strong><bdi dir="ltr">${page.response_time_ms ? `${Math.round(page.response_time_ms)}ms` : "-"}</bdi></strong></div>
+        <div class="cs-insp-metric"><span>${esc(tx("Images Missing Alt", "تصویر بدون Alt"))}</span><strong>${fmtNum(sd.images_missing_alt ?? 0)}</strong></div>
       </div>
 
       <div class="cs-insp-section">
-        <h4>تگ‌های متا و کانونیکال</h4>
+        <h4>${esc(tx("Meta Tags & Canonical", "تگ‌های متا و کانونیکال"))}</h4>
         <div class="cs-insp-kv">
-          <div><label>SEO Title (${fmtNum(sd.title_length || (page.title || "").length)} کاراکتر)</label><p>${esc(page.title || "ثبت نشده")}</p></div>
-          <div><label>Meta Description (${fmtNum(sd.meta_desc_length || (page.meta_description || "").length)} کاراکتر)</label><p>${esc(page.meta_description || "ثبت نشده")}</p></div>
-          <div><label>Canonical</label><p><bdi dir="ltr">${esc(decodeUrlDisplay(page.canonical || "ثبت نشده"))}</bdi></p></div>
-          <div><label>Robots Directive</label><p><bdi dir="ltr">${esc(page.robots_directive || sd.meta_robots || "index, follow (پیش‌فرض)")}</bdi></p></div>
+          <div><label>SEO Title (${esc(tx("{count} chars", "{count} کاراکتر", { count: fmtNum(sd.title_length || (page.title || "").length) }))})</label><p>${esc(page.title || tx("Not recorded", "ثبت نشده"))}</p></div>
+          <div><label>Meta Description (${esc(tx("{count} chars", "{count} کاراکتر", { count: fmtNum(sd.meta_desc_length || (page.meta_description || "").length) }))})</label><p>${esc(page.meta_description || tx("Not recorded", "ثبت نشده"))}</p></div>
+          <div><label>Canonical</label><p><bdi dir="ltr">${esc(decodeUrlDisplay(page.canonical || tx("Not recorded", "ثبت نشده")))}</bdi></p></div>
+          <div><label>Robots Directive</label><p><bdi dir="ltr">${esc(page.robots_directive || sd.meta_robots || tx("index, follow (default)", "index, follow (پیش‌فرض)"))}</bdi></p></div>
         </div>
       </div>
 
       <div class="cs-insp-section">
-        <h4>ساختار هدینگ و اسکیما</h4>
+        <h4>${esc(tx("Heading Structure & Schema", "ساختار هدینگ و اسکیما"))}</h4>
         <div class="cs-insp-kv">
-          <div><label>H1 (${fmtNum(h1List.length)})</label><p>${h1List.length ? h1List.map((x) => esc(x)).join(" | ") : "ندارد"}</p></div>
-          <div><label>H2 (${fmtNum(h2List.length)})</label><p>${h2List.length ? h2List.slice(0, 6).map((x) => esc(x)).join(" · ") : "ندارد"}</p></div>
-          <div><label>Schema Types</label><p>${schemas.length ? schemas.map((s) => `<span class="cs-pill cs-tone-info"><bdi dir="ltr">${esc(s)}</bdi></span>`).join(" ") : "یافت نشد"}</p></div>
+          <div><label>H1 (${fmtNum(h1List.length)})</label><p>${h1List.length ? h1List.map((x) => esc(x)).join(" | ") : esc(tx("None", "ندارد"))}</p></div>
+          <div><label>H2 (${fmtNum(h2List.length)})</label><p>${h2List.length ? h2List.slice(0, 6).map((x) => esc(x)).join(" · ") : esc(tx("None", "ندارد"))}</p></div>
+          <div><label>Schema Types</label><p>${schemas.length ? schemas.map((s) => `<span class="cs-pill cs-tone-info"><bdi dir="ltr">${esc(s)}</bdi></span>`).join(" ") : esc(tx("Not found", "یافت نشد"))}</p></div>
         </div>
       </div>
 
       <div class="cs-insp-section">
-        <h4>مسائل فنی صفحه (${fmtNum(issues.length)})</h4>
+        <h4>${esc(tx("Page Technical Issues ({count})", "مسائل فنی صفحه ({count})", { count: fmtNum(issues.length) }))}</h4>
         ${
           issues.length === 0
-            ? '<p class="cs-muted-note">هیچ خطای فنی برای این URL ثبت نشده است.</p>'
+            ? `<p class="cs-muted-note">${esc(tx("No technical issues recorded for this URL.", "هیچ خطای فنی برای این URL ثبت نشده است."))}</p>`
             : `<ul class="cs-insp-issue-list">${issues
                 .map(
                   (it) => `
@@ -559,7 +611,7 @@
     });
 
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="cs-empty-cell">یافته فنی مطابق فیلتر انتخابی ثبت نشده است.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" class="cs-empty-cell">${esc(tx("No technical findings match the selected filter.", "یافته فنی مطابق فیلتر انتخابی ثبت نشده است."))}</td></tr>`;
       return;
     }
 
@@ -577,7 +629,7 @@
             <div class="cs-meta-sub"><bdi dir="ltr">${esc(f.issue_type || f.issue_id || "")}</bdi></div>
           </td>
           <td>${severityBadge(f.severity)}</td>
-          <td class="cs-action-cell">${esc(f.suggested_action || "بررسی دستی توسط متخصص سئو")}</td>
+          <td class="cs-action-cell">${esc(f.suggested_action || tx("Manual review by SEO specialist", "بررسی دستی توسط متخصص سئو"))}</td>
         </tr>
       `
       )
@@ -599,7 +651,7 @@
 
     const chainCardsHtml =
       filteredChains.length === 0
-        ? `<div class="cs-empty-panel">هیچ زنجیره یا هاپ ریدایرکتی در این فیلتر ثبت نشده است.</div>`
+        ? `<div class="cs-empty-panel">${esc(tx("No redirect chains or hops recorded for this filter.", "هیچ زنجیره یا هاپ ریدایرکتی در این فیلتر ثبت نشده است."))}</div>`
         : filteredChains
             .slice(0, 80)
             .map((c) => {
@@ -607,7 +659,7 @@
                 .map(
                   (h, idx) => `
                   <div class="cs-hop-step">
-                    <span class="cs-hop-idx cs-num">گام ${fmtNum(h.hop_index || idx + 1)}</span>
+                    <span class="cs-hop-idx cs-num">${esc(tx("Hop {num}", "گام {num}", { num: fmtNum(h.hop_index || idx + 1) }))}</span>
                     ${statusBadge(h.status_code)}
                     <span class="cs-hop-url"><bdi dir="ltr">${esc(decodeUrlDisplay(h.from_url))}</bdi></span>
                     <span class="cs-hop-arrow" aria-hidden="true">→</span>
@@ -625,8 +677,8 @@
                       <bdi dir="ltr">${esc(decodeUrlDisplay(c.initial_url))}</bdi>
                     </div>
                     <div class="cs-chain-meta">
-                      ${c.is_loop ? '<span class="cs-pill cs-tone-danger">حلقه ریدایرکت</span>' : ""}
-                      ${c.is_chain ? `<span class="cs-pill cs-tone-warning cs-num">${fmtNum(c.hops_count)} گام</span>` : `<span class="cs-pill cs-tone-neutral cs-num">تک‌گام</span>`}
+                      ${c.is_loop ? `<span class="cs-pill cs-tone-danger">${esc(tx("Redirect Loop", "حلقه ریدایرکت"))}</span>` : ""}
+                      ${c.is_chain ? `<span class="cs-pill cs-tone-warning cs-num">${esc(tx("{count} hops", "{count} گام", { count: fmtNum(c.hops_count) }))}</span>` : `<span class="cs-pill cs-tone-neutral cs-num">${esc(tx("Single hop", "تک‌گام"))}</span>`}
                     </div>
                   </div>
                   <div class="cs-hop-list">${stepHtml}</div>
@@ -638,11 +690,11 @@
     container.innerHTML = `
       <div class="cs-subbar">
         <div class="cs-chip-group">
-          <button type="button" class="cs-chip-btn ${StudioState.redirectsFilter === "all" ? "active" : ""}" data-rfilter="all">همه ریدایرکت‌ها (${fmtNum(chains.length)})</button>
-          <button type="button" class="cs-chip-btn ${StudioState.redirectsFilter === "chains_only" ? "active" : ""}" data-rfilter="chains_only">زنجیره‌های چندگامی (${fmtNum(data.chains_count || 0)})</button>
-          <button type="button" class="cs-chip-btn ${StudioState.redirectsFilter === "loops_only" ? "active" : ""}" data-rfilter="loops_only">حلقه‌ها (${fmtNum(data.loops_count || 0)})</button>
+          <button type="button" class="cs-chip-btn ${StudioState.redirectsFilter === "all" ? "active" : ""}" data-rfilter="all">${esc(tx("All redirects ({count})", "همه ریدایرکت‌ها ({count})", { count: fmtNum(chains.length) }))}</button>
+          <button type="button" class="cs-chip-btn ${StudioState.redirectsFilter === "chains_only" ? "active" : ""}" data-rfilter="chains_only">${esc(tx("Multi-hop chains ({count})", "زنجیره‌های چندگامی ({count})", { count: fmtNum(data.chains_count || 0) }))}</button>
+          <button type="button" class="cs-chip-btn ${StudioState.redirectsFilter === "loops_only" ? "active" : ""}" data-rfilter="loops_only">${esc(tx("Loops ({count})", "حلقه‌ها ({count})", { count: fmtNum(data.loops_count || 0) }))}</button>
         </div>
-        <span class="cs-meta-sub cs-num">مجموع گام‌های ثبت‌شده: ${fmtNum(hops.length)}</span>
+        <span class="cs-meta-sub cs-num">${esc(tx("Total recorded hops: {count}", "مجموع گام‌های ثبت‌شده: {count}", { count: fmtNum(hops.length) }))}</span>
       </div>
       <div class="cs-chains-grid">${chainCardsHtml}</div>
     `;
@@ -673,7 +725,7 @@
 
     const hubsRows =
       hubs.length === 0
-        ? `<tr><td colspan="4" class="cs-empty-cell">داده PageRank برای این خزش موجود نیست.</td></tr>`
+        ? `<tr><td colspan="4" class="cs-empty-cell">${esc(tx("No PageRank data available for this crawl.", "داده PageRank برای این خزش موجود نیست."))}</td></tr>`
         : hubs
             .slice(0, 25)
             .map((h) => {
@@ -702,9 +754,9 @@
         const w = Math.round((cnt / maxDepthBucket) * 100);
         return `
           <div class="cs-depth-row">
-            <span class="cs-depth-label cs-num">عمق ${fmtNum(k)}</span>
+            <span class="cs-depth-label cs-num">${esc(tx("Depth {depth}", "عمق {depth}", { depth: fmtNum(k) }))}</span>
             <div class="cs-progress cs-depth-bar"><div class="cs-progress-fill" style="width:${w}%"></div></div>
-            <span class="cs-depth-val cs-num">${fmtNum(cnt)} صفحه</span>
+            <span class="cs-depth-val cs-num">${esc(tx("{count} pages", "{count} صفحه", { count: fmtNum(cnt) }))}</span>
           </div>
         `;
       })
@@ -714,17 +766,17 @@
       <div class="cs-graph-grid">
         <div class="cs-subpanel cs-graph-main">
           <div class="cs-subpanel-head">
-            <h4>صفحات مرجع با بیشترین امتیاز PageRank داخلی</h4>
-            <span class="cs-meta-sub cs-num">کل یال‌های داخلی: ${fmtNum(lg.total_internal_links || 0)}</span>
+            <h4>${esc(tx("Top Hub Pages by Internal PageRank", "صفحات مرجع با بیشترین امتیاز PageRank داخلی"))}</h4>
+            <span class="cs-meta-sub cs-num">${esc(tx("Total internal edges: {count}", "کل یال‌های داخلی: {count}", { count: fmtNum(lg.total_internal_links || 0) }))}</span>
           </div>
           <div class="table-responsive" style="max-height:460px; overflow-y:auto;">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>صفحه مقصد</th>
-                  <th>امتیاز PageRank</th>
-                  <th>لینک ورودی</th>
-                  <th>لینک خروجی</th>
+                  <th>${esc(tx("Target Page", "صفحه مقصد"))}</th>
+                  <th>${esc(tx("PageRank Score", "امتیاز PageRank"))}</th>
+                  <th>${esc(tx("Inlinks", "لینک ورودی"))}</th>
+                  <th>${esc(tx("Outlinks", "لینک خروجی"))}</th>
                 </tr>
               </thead>
               <tbody>${hubsRows}</tbody>
@@ -733,24 +785,96 @@
         </div>
         <div class="cs-graph-side">
           <div class="cs-subpanel">
-            <div class="cs-subpanel-head"><h4>توزیع عمق کلیک از صفحه اصلی</h4></div>
-            <div class="cs-depth-list">${depthBarsHtml || '<p class="cs-muted-note">داده عمق ثبت نشده است.</p>'}</div>
+            <div class="cs-subpanel-head"><h4>${esc(tx("Click Depth Distribution from Homepage", "توزیع عمق کلیک از صفحه اصلی"))}</h4></div>
+            <div class="cs-depth-list">${depthBarsHtml || `<p class="cs-muted-note">${esc(tx("No depth data recorded.", "داده عمق ثبت نشده است."))}</p>`}</div>
           </div>
           <div class="cs-subpanel">
             <div class="cs-subpanel-head">
-              <h4>صفحات یتیم (Orphan Pages)</h4>
-              <span class="cs-pill cs-tone-${orphans.length > 0 ? "warning" : "success"} cs-num">${fmtNum(orphans.length)} مورد</span>
+              <h4>${esc(tx("Orphan Pages", "صفحات یتیم (Orphan Pages)"))}</h4>
+              <span class="cs-pill cs-tone-${orphans.length > 0 ? "warning" : "success"} cs-num">${esc(tx("{count} items", "{count} مورد", { count: fmtNum(orphans.length) }))}</span>
             </div>
             <div class="cs-orphan-list">
               ${
                 orphans.length === 0
-                  ? '<p class="cs-muted-note">تمام صفحات خزش‌شده دارای لینک داخلی هستند.</p>'
+                  ? `<p class="cs-muted-note">${esc(tx("All crawled pages have internal links.", "تمام صفحات خزش‌شده دارای لینک داخلی هستند."))}</p>`
                   : orphans
                       .slice(0, 40)
                       .map((u) => `<div class="cs-orphan-item"><bdi dir="ltr">${esc(decodeUrlDisplay(u))}</bdi></div>`)
                       .join("")
               }
             </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderDiffResult(diff) {
+    const outEl = document.getElementById("csDiffResult");
+    if (!outEl || !diff) return;
+    const sum = diff.summary || {};
+    const statusChanges = diff.status_changes || [];
+    const issuesDelta = Object.entries(diff.issues_delta || {});
+
+    outEl.innerHTML = `
+      <div class="cs-diff-kpis cs-num">
+        <div class="cs-diff-kpi"><span>${esc(tx("New URLs Added", "آدرس جدید افزوده‌شده"))}</span><strong>${fmtNum(sum.added_count ?? 0)}</strong></div>
+        <div class="cs-diff-kpi"><span>${esc(tx("URLs Removed", "آدرس حذف‌شده"))}</span><strong>${fmtNum(sum.removed_count ?? 0)}</strong></div>
+        <div class="cs-diff-kpi"><span>${esc(tx("HTTP Status Changes", "تغییر کد HTTP"))}</span><strong>${fmtNum(sum.status_changes_count ?? 0)}</strong></div>
+        <div class="cs-diff-kpi"><span>${esc(tx("Title / H1 Changes", "تغییر Title / H1"))}</span><strong>${fmtNum((sum.title_changes_count || 0) + (sum.h1_changes_count || 0))}</strong></div>
+        <div class="cs-diff-kpi"><span>${esc(tx("Indexability Changes", "تغییر ایندکس‌پذیری"))}</span><strong>${fmtNum(sum.indexability_changes_count ?? 0)}</strong></div>
+      </div>
+      <div class="cs-diff-cols">
+        <div class="cs-subpanel">
+          <div class="cs-subpanel-head"><h4>${esc(tx("HTTP Status Changes ({count})", "تغییرات وضعیت HTTP ({count})", { count: fmtNum(statusChanges.length) }))}</h4></div>
+          <div class="table-responsive" style="max-height:360px; overflow-y:auto;">
+            <table class="data-table">
+              <thead><tr><th>${esc(tx("URL", "آدرس"))}</th><th>${esc(tx("Previous", "قبلی"))}</th><th>${esc(tx("New", "جدید"))}</th></tr></thead>
+              <tbody>
+                ${
+                  statusChanges.length === 0
+                    ? `<tr><td colspan="3" class="cs-empty-cell">${esc(tx("No HTTP status changes between the two crawls.", "تغییر وضعیت HTTP بین دو خزش ثبت نشد."))}</td></tr>`
+                    : statusChanges
+                        .slice(0, 60)
+                        .map(
+                          (sc) => `
+                          <tr>
+                            <td class="cs-url-cell"><bdi dir="ltr">${esc(decodeUrlDisplay(sc.url))}</bdi></td>
+                            <td class="cs-num">${statusBadge(sc.old ?? sc.old_status)}</td>
+                            <td class="cs-num">${statusBadge(sc.new ?? sc.new_status)}</td>
+                          </tr>`
+                        )
+                        .join("")
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="cs-subpanel">
+          <div class="cs-subpanel-head"><h4>${esc(tx("Technical Issue Count Delta", "تغییر تعداد خطاهای فنی"))}</h4></div>
+          <div class="table-responsive" style="max-height:360px; overflow-y:auto;">
+            <table class="data-table">
+              <thead><tr><th>${esc(tx("Issue Type", "نوع خطا"))}</th><th>${esc(tx("Previous Crawl", "خزش قبل"))}</th><th>${esc(tx("New Crawl", "خزش جدید"))}</th><th>${esc(tx("Delta", "تغییر"))}</th></tr></thead>
+              <tbody>
+                ${
+                  issuesDelta.length === 0
+                    ? `<tr><td colspan="4" class="cs-empty-cell">${esc(tx("No change in issue counts.", "تغییری در تعداد خطاها رخ نداده است."))}</td></tr>`
+                    : issuesDelta
+                        .map(([code, vals]) => {
+                          const delta = Number(vals.delta || 0);
+                          const tone = delta > 0 ? "danger" : delta < 0 ? "success" : "neutral";
+                          return `
+                            <tr>
+                              <td><bdi dir="ltr">${esc(code)}</bdi></td>
+                              <td class="cs-num">${fmtNum(vals.old)}</td>
+                              <td class="cs-num">${fmtNum(vals.new)}</td>
+                              <td class="cs-num"><span class="cs-pill cs-tone-${tone}"><bdi dir="ltr">${delta > 0 ? `+${delta}` : delta}</bdi></span></td>
+                            </tr>`;
+                        })
+                        .join("")
+                }
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -765,90 +889,27 @@
 
     const runs = StudioState.runs || [];
     if (runs.length < 2) {
-      outEl.innerHTML = `<div class="cs-empty-panel">برای مقایسه تاریخی حداقل به ۲ اجرای خزش در تاریخچه نیاز است. پس از اجرای بعدی می‌توانید تغییرات بین دو خزش را مقایسه کنید.</div>`;
+      StudioState.diffData = null;
+      outEl.innerHTML = `<div class="cs-empty-panel">${esc(tx("At least 2 crawl runs are required for historical comparison. Run another crawl to compare changes.", "برای مقایسه تاریخی حداقل به ۲ اجرای خزش در تاریخچه نیاز است. پس از اجرای بعدی می‌توانید تغییرات بین دو خزش را مقایسه کنید."))}</div>`;
       return;
     }
 
     const oldId = oldSel?.value || runs[1].run_id;
     const newId = newSel?.value || runs[0].run_id;
     if (oldId === newId) {
-      outEl.innerHTML = `<div class="cs-empty-panel">دو اجرای متفاوت را برای مقایسه انتخاب کنید.</div>`;
+      StudioState.diffData = null;
+      outEl.innerHTML = `<div class="cs-empty-panel">${esc(tx("Select two different runs to compare.", "دو اجرای متفاوت را برای مقایسه انتخاب کنید."))}</div>`;
       return;
     }
 
-    outEl.innerHTML = `<div class="cs-empty-panel">در حال محاسبه تفاوت دو خزش...</div>`;
+    outEl.innerHTML = `<div class="cs-empty-panel">${esc(tx("Computing crawl diff...", "در حال محاسبه تفاوت دو خزش..."))}</div>`;
     try {
       const diff = await apiGet(`/crawl-diff?old_run_id=${encodeURIComponent(oldId)}&new_run_id=${encodeURIComponent(newId)}`);
       StudioState.diffData = diff;
-      const sum = diff.summary || {};
-      const statusChanges = diff.status_changes || [];
-      const issuesDelta = Object.entries(diff.issues_delta || {});
-
-      outEl.innerHTML = `
-        <div class="cs-diff-kpis cs-num">
-          <div class="cs-diff-kpi"><span>آدرس جدید افزوده‌شده</span><strong>${fmtNum(sum.added_count ?? 0)}</strong></div>
-          <div class="cs-diff-kpi"><span>آدرس حذف‌شده</span><strong>${fmtNum(sum.removed_count ?? 0)}</strong></div>
-          <div class="cs-diff-kpi"><span>تغییر کد HTTP</span><strong>${fmtNum(sum.status_changes_count ?? 0)}</strong></div>
-          <div class="cs-diff-kpi"><span>تغییر Title / H1</span><strong>${fmtNum((sum.title_changes_count || 0) + (sum.h1_changes_count || 0))}</strong></div>
-          <div class="cs-diff-kpi"><span>تغییر ایندکس‌پذیری</span><strong>${fmtNum(sum.indexability_changes_count ?? 0)}</strong></div>
-        </div>
-        <div class="cs-diff-cols">
-          <div class="cs-subpanel">
-            <div class="cs-subpanel-head"><h4>تغییرات وضعیت HTTP (${fmtNum(statusChanges.length)})</h4></div>
-            <div class="table-responsive" style="max-height:360px; overflow-y:auto;">
-              <table class="data-table">
-                <thead><tr><th>آدرس</th><th>قبلی</th><th>جدید</th></tr></thead>
-                <tbody>
-                  ${
-                    statusChanges.length === 0
-                      ? `<tr><td colspan="3" class="cs-empty-cell">تغییر وضعیت HTTP بین دو خزش ثبت نشد.</td></tr>`
-                      : statusChanges
-                          .slice(0, 60)
-                          .map(
-                            (sc) => `
-                            <tr>
-                              <td class="cs-url-cell"><bdi dir="ltr">${esc(decodeUrlDisplay(sc.url))}</bdi></td>
-                              <td class="cs-num">${statusBadge(sc.old ?? sc.old_status)}</td>
-                              <td class="cs-num">${statusBadge(sc.new ?? sc.new_status)}</td>
-                            </tr>`
-                          )
-                          .join("")
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <div class="cs-subpanel">
-            <div class="cs-subpanel-head"><h4>تغییر تعداد خطاهای فنی</h4></div>
-            <div class="table-responsive" style="max-height:360px; overflow-y:auto;">
-              <table class="data-table">
-                <thead><tr><th>نوع خطا</th><th>خزش قبل</th><th>خزش جدید</th><th>تغییر</th></tr></thead>
-                <tbody>
-                  ${
-                    issuesDelta.length === 0
-                      ? `<tr><td colspan="4" class="cs-empty-cell">تغییری در تعداد خطاها رخ نداده است.</td></tr>`
-                      : issuesDelta
-                          .map(([code, vals]) => {
-                            const delta = Number(vals.delta || 0);
-                            const tone = delta > 0 ? "danger" : delta < 0 ? "success" : "neutral";
-                            return `
-                              <tr>
-                                <td><bdi dir="ltr">${esc(code)}</bdi></td>
-                                <td class="cs-num">${fmtNum(vals.old)}</td>
-                                <td class="cs-num">${fmtNum(vals.new)}</td>
-                                <td class="cs-num"><span class="cs-pill cs-tone-${tone}"><bdi dir="ltr">${delta > 0 ? `+${delta}` : delta}</bdi></span></td>
-                              </tr>`;
-                          })
-                          .join("")
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      `;
+      renderDiffResult(diff);
     } catch (err) {
-      outEl.innerHTML = `<div class="cs-empty-panel cs-tone-danger">خطا در دریافت مقایسه خزش: ${esc(err.message)}</div>`;
+      StudioState.diffData = null;
+      outEl.innerHTML = `<div class="cs-empty-panel cs-tone-danger">${esc(tx("Error loading crawl comparison: {msg}", "خطا در دریافت مقایسه خزش: {msg}", { msg: err.message }))}</div>`;
     }
   }
 
@@ -863,29 +924,34 @@
       {
         title: eng.scrapy_seo?.name || "SerpTect Scrapy Engine",
         status: eng.scrapy_seo?.status || "OPERATIONAL",
-        role: "موتور اصلی و پیش‌فرض سیستم",
+        role: tx("Primary default crawl engine", "موتور اصلی و پیش‌فرض سیستم"),
         detail: `Scrapy ${eng.scrapy_seo?.version || "-"} · lxml + extruct + Protego · JS (Playwright): ${pw.status || "-"}`,
         primary: true,
       },
       {
         title: eng.siteone_crawler?.name || "SiteOne Crawler (Rust CLI)",
         status: eng.siteone_crawler?.status || "NOT_INSTALLED",
-        role: "موتور مکمل سرعت، کش و هدرهای امنیتی",
-        detail: `نسخه: ${eng.siteone_crawler?.version || "نصب نشده"} · مرورگر CDP: ${eng.siteone_browser?.browser_supported ? "فعال" : "غیرفعال"}`,
+        role: tx("Complementary engine for speed, caching & security headers", "موتور مکمل سرعت، کش و هدرهای امنیتی"),
+        detail: tx("Version: {ver} · CDP Browser: {cdp}", "نسخه: {ver} · مرورگر CDP: {cdp}", {
+          ver: eng.siteone_crawler?.version || tx("Not installed", "نصب نشده"),
+          cdp: eng.siteone_browser?.browser_supported ? tx("Enabled", "فعال") : tx("Disabled", "غیرفعال"),
+        }),
         primary: false,
       },
       {
         title: eng.native_crawler?.name || "Native SafeLiveCrawler",
         status: "OPERATIONAL",
-        role: "موتور پشتیبان داخلی و تست ایزوله",
-        detail: "محافظت SSRF · رعایت robots.txt · کنترل نرخ درخواست",
+        role: tx("Internal fallback & isolated test engine", "موتور پشتیبان داخلی و تست ایزوله"),
+        detail: tx("SSRF protection · robots.txt compliant · Rate limiting", "محافظت SSRF · رعایت robots.txt · کنترل نرخ درخواست"),
         primary: false,
       },
       {
         title: eng.screaming_frog?.name || "Screaming Frog (MCP)",
         status: eng.screaming_frog?.status || "OFFLINE",
-        role: "مرجع مقایسه‌ای اختیاری (خارجی)",
-        detail: `آدرس سرویس: ${eng.screaming_frog?.mcp_url || "http://127.0.0.1:11435/mcp"}`,
+        role: tx("Optional external comparison reference", "مرجع مقایسه‌ای اختیاری (خارجی)"),
+        detail: tx("Service URL: {url}", "آدرس سرویس: {url}", {
+          url: eng.screaming_frog?.mcp_url || "http://127.0.0.1:11435/mcp",
+        }),
         primary: false,
       },
     ];
@@ -1039,10 +1105,10 @@
         if (!rid) return;
         try {
           await apiPost(`/crawl/${encodeURIComponent(rid)}/cancel`);
-          toast("درخواست توقف خزش ارسال شد.", "success");
+          toast(tx("Crawl cancellation requested.", "درخواست توقف خزش ارسال شد."), "success");
           await load();
         } catch (err) {
-          toast(`خطا در توقف خزش: ${err.message}`, "error");
+          toast(tx("Failed to cancel crawl: {msg}", "خطا در توقف خزش: {msg}", { msg: err.message }), "error");
         }
       });
     }
@@ -1054,10 +1120,10 @@
         if (!rid) return;
         try {
           await apiPost(`/crawl/${encodeURIComponent(rid)}/resume`);
-          toast("ادامه خزش متوقف‌شده آغاز شد.", "success");
+          toast(tx("Resuming stopped crawl.", "ادامه خزش متوقف‌شده آغاز شد."), "success");
           await load();
         } catch (err) {
-          toast(`خطا در ادامه خزش: ${err.message}`, "error");
+          toast(tx("Failed to resume crawl: {msg}", "خطا در ادامه خزش: {msg}", { msg: err.message }), "error");
         }
       });
     }
@@ -1073,13 +1139,14 @@
 
     if (btnRun) {
       btnRun.disabled = true;
-      btnRun.innerHTML = `${svgIcon("sync")} <span>در حال اجرای خزش...</span>`;
+      btnRun.innerHTML = `${svgIcon("sync")} <span>${esc(tx("Running crawl...", "در حال اجرای خزش..."))}</span>`;
     }
     if (alertEl) {
       alertEl.hidden = false;
       alertEl.style.display = "flex";
       alertEl.className = "cs-alert cs-tone-info";
-      alertEl.innerHTML = `${svgIcon("sync")} <span>خزش فنی در حال اجراست — موتور <bdi dir="ltr">${esc(engine)}</bdi> | JS: <bdi dir="ltr">${esc(jsRender)}</bdi> | سقف: ${maxUrls === 0 ? "کل سایت" : fmtNum(maxUrls)} صفحه</span>`;
+      const limitLabel = maxUrls === 0 ? tx("Full site", "کل سایت") : fmtNum(maxUrls);
+      alertEl.innerHTML = `${svgIcon("sync")} <span>${esc(tx("Technical crawl running — Engine", "خزش فنی در حال اجراست — موتور"))} <bdi dir="ltr">${esc(engine)}</bdi> | JS: <bdi dir="ltr">${esc(jsRender)}</bdi> | ${esc(tx("Limit: {limit} pages", "سقف: {limit} صفحه", { limit: limitLabel }))}</span>`;
     }
 
     try {
@@ -1092,7 +1159,7 @@
 
       if (alertEl) {
         alertEl.className = "cs-alert cs-tone-success";
-        alertEl.innerHTML = `${svgIcon("check")} <span>خزش با موفقیت تکمیل شد: ${fmtNum(postData.urls_crawled_count)} صفحه، ${fmtNum(postData.findings_count)} یافته و همگام‌سازی خودکار تگ‌ها/سایت‌مپ انجام شد.</span>`;
+        alertEl.innerHTML = `${svgIcon("check")} <span>${esc(tx("Crawl completed: {urls} pages, {findings} findings, and live tags/sitemap synced.", "خزش با موفقیت تکمیل شد: {urls} صفحه، {findings} یافته و همگام‌سازی خودکار تگ‌ها/سایت‌مپ انجام شد.", { urls: fmtNum(postData.urls_crawled_count), findings: fmtNum(postData.findings_count) }))}</span>`;
       }
 
       StudioState.selectedRunId = postData.run_id || null;
@@ -1107,13 +1174,13 @@
     } catch (err) {
       if (alertEl) {
         alertEl.className = "cs-alert cs-tone-danger";
-        alertEl.innerHTML = `${svgIcon("alert")} <span>خطا در اجرای خزش: ${esc(err.message)}</span>`;
+        alertEl.innerHTML = `${svgIcon("alert")} <span>${esc(tx("Crawl execution failed: {msg}", "خطا در اجرای خزش: {msg}", { msg: err.message }))}</span>`;
       }
-      toast(`خطا در اجرای خزش: ${err.message}`, "error");
+      toast(tx("Crawl execution failed: {msg}", "خطا در اجرای خزش: {msg}", { msg: err.message }), "error");
     } finally {
       if (btnRun) {
         btnRun.disabled = false;
-        btnRun.innerHTML = `${svgIcon("play")} <span>اجرای خزش فنی</span>`;
+        btnRun.innerHTML = `${svgIcon("play")} <span>${esc(tx("Run Technical Crawl", "اجرای خزش فنی"))}</span>`;
       }
     }
   }
@@ -1122,14 +1189,21 @@
     const btn = document.getElementById("btnSyncAllLive");
     if (btn) {
       btn.disabled = true;
-      btn.innerHTML = `${svgIcon("sync")} <span>در حال همگام‌سازی...</span>`;
+      btn.innerHTML = `${svgIcon("sync")} <span>${esc(tx("Syncing...", "در حال همگام‌سازی..."))}</span>`;
     }
     try {
       const res = await apiPost("/sync-all");
       const rep = res.sync_report || {};
       const chg = rep.tags_sync?.changed_count ?? 0;
       const smUrls = rep.sitemap_sync?.total_urls ?? 0;
-      toast(`همگام‌سازی کامل انجام شد (${fmtNum(smUrls)} آدرس سایت‌مپ، ${fmtNum(chg)} تغییر وضعیت تگ).`, "success");
+      toast(
+        tx(
+          "Full live sync completed ({smUrls} sitemap URLs, {chg} tag status changes).",
+          "همگام‌سازی کامل انجام شد ({smUrls} آدرس سایت‌مپ، {chg} تغییر وضعیت تگ).",
+          { smUrls: fmtNum(smUrls), chg: fmtNum(chg) }
+        ),
+        "success"
+      );
       await load();
       if (typeof window.loadTechTagUrls === "function") {
         window.loadTechTagUrls();
@@ -1138,9 +1212,12 @@
         window.loadUrlManagerView();
       }
     } catch (err) {
-      toast(`خطا در همگام‌سازی زنده: ${err.message}`, "error");
+      toast(tx("Live sync failed: {msg}", "خطا در همگام‌سازی زنده: {msg}", { msg: err.message }), "error");
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = `${svgIcon("sync")} <span>${esc(tx("Full live site sync", "همگام‌سازی کامل با سایت زنده"))}</span>`;
+      }
     }
   }
 
@@ -1148,6 +1225,7 @@
     StudioState.selectedRunId = runId || null;
     StudioState.pagesOffset = 0;
     StudioState.inspectorUrl = null;
+    StudioState.diffData = null;
     renderRunSelector();
     await refreshRunArtifacts();
   }
@@ -1157,17 +1235,73 @@
     renderFreshnessStrip();
   }
 
-  async function load() {
+  function resetStateForTenant(tenant) {
+    StudioState.loadedTenant = tenant || null;
+    StudioState.selectedRunId = null;
+    StudioState.runs = [];
+    StudioState.freshness = null;
+    StudioState.checks = null;
+    StudioState.crawlStatus = null;
+    StudioState.pagesData = null;
+    StudioState.pagesOffset = 0;
+    StudioState.findingsData = null;
+    StudioState.redirectsData = null;
+    StudioState.linkGraphData = null;
+    StudioState.diffData = null;
+    StudioState.inspectorUrl = null;
+
+    const drawer = document.getElementById("csPageInspector");
+    if (drawer) {
+      drawer.classList.remove("is-open");
+      drawer.hidden = true;
+    }
+    const alertEl = document.getElementById("crawlProgressAlert");
+    if (alertEl) {
+      alertEl.hidden = true;
+      alertEl.style.display = "none";
+      alertEl.innerHTML = "";
+    }
+    const diffOld = document.getElementById("csDiffOldRun");
+    const diffNew = document.getElementById("csDiffNewRun");
+    const diffOut = document.getElementById("csDiffResult");
+    if (diffOld) diffOld.innerHTML = "";
+    if (diffNew) diffNew.innerHTML = "";
+    if (diffOut) diffOut.innerHTML = "";
+
+    renderFreshnessStrip();
+    renderRunSelector();
+    renderKpis();
+    renderPagesTab();
+    renderFindingsTab();
+    renderRedirectsTab();
+    renderLinkGraphTab();
+  }
+
+  async function load(explicitTenant) {
     bindEventsOnce();
-    if (StudioState.isLoading) return;
+    const tenant = explicitTenant || getTenant();
+    if (!tenant) {
+      resetStateForTenant("");
+      return;
+    }
+    const tenantChanged = StudioState.loadedTenant !== tenant;
+    if (tenantChanged) {
+      resetStateForTenant(tenant);
+    }
+    if (StudioState.isLoading && !tenantChanged) return;
+    const seq = ++StudioState.loadSeq;
     StudioState.isLoading = true;
     try {
       const [freshness, runsRes, statusRes, checksRes] = await Promise.all([
-        apiGet("/freshness"),
-        apiGet("/crawl-runs?limit=20"),
-        apiGet("/crawl-status"),
-        apiGet("/checks"),
+        apiGet("/freshness", tenant),
+        apiGet("/crawl-runs?limit=20", tenant),
+        apiGet("/crawl-status", tenant),
+        apiGet("/checks", tenant),
       ]);
+      // Discard response if a newer load or tenant switch happened mid-flight
+      if (seq !== StudioState.loadSeq) return;
+
+      StudioState.loadedTenant = tenant;
       StudioState.freshness = freshness;
       StudioState.runs = runsRes.runs || [];
       StudioState.crawlStatus = statusRes;
@@ -1182,18 +1316,75 @@
       renderEnginesStrip();
       await refreshRunArtifacts();
     } catch (err) {
+      if (seq !== StudioState.loadSeq) return;
       console.error("CrawlStudio load error:", err);
       const tbody = document.getElementById("csPagesTableBody");
       if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="7" class="cs-empty-cell cs-tone-danger">خطا در بارگذاری استودیو خزش: ${esc(err.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="cs-empty-cell cs-tone-danger">${esc(tx("Failed to load Crawl Studio: {msg}", "خطا در بارگذاری استودیو خزش: {msg}", { msg: err.message }))}</td></tr>`;
       }
     } finally {
-      StudioState.isLoading = false;
+      if (seq === StudioState.loadSeq) {
+        StudioState.isLoading = false;
+      }
     }
+  }
+
+  function rerenderForLanguage() {
+    if (!StudioState.loadedTenant && !StudioState.pagesData && !StudioState.freshness && !StudioState.checks) {
+      return;
+    }
+    renderFreshnessStrip();
+    renderRunSelector();
+    renderEnginesStrip();
+    renderKpis();
+
+    if (StudioState.activeSubTab === "history_diff") {
+      if (StudioState.diffData) {
+        renderDiffResult(StudioState.diffData);
+      } else {
+        loadDiffComparison();
+      }
+    } else {
+      renderActiveSubTab();
+    }
+
+    const drawer = document.getElementById("csPageInspector");
+    if (StudioState.inspectorUrl && drawer && !drawer.hidden) {
+      openInspector(StudioState.inspectorUrl);
+    }
+
+    const btnRun = document.getElementById("btnRunCrawl");
+    if (btnRun && !btnRun.disabled) {
+      btnRun.innerHTML = `${svgIcon("play")} <span>${esc(tx("Run Technical Crawl", "اجرای خزش فنی"))}</span>`;
+    }
+  }
+
+  if (window.SerpTectI18n && typeof window.SerpTectI18n.onLangChange === "function") {
+    window.SerpTectI18n.onLangChange(rerenderForLanguage);
+  }
+
+  function bindTenantWatcher() {
+    const sel = document.getElementById("tenantSelect");
+    if (sel && sel.dataset.csTenantBound !== "true") {
+      sel.dataset.csTenantBound = "true";
+      sel.addEventListener("change", () => {
+        const nextTenant = sel.value || getTenant();
+        if (StudioState.loadedTenant !== nextTenant) {
+          resetStateForTenant(nextTenant);
+        }
+      });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindTenantWatcher);
+  } else {
+    bindTenantWatcher();
   }
 
   window.CrawlStudio = {
     load,
+    resetStateForTenant,
     refreshFreshness,
     syncAll,
     selectRun,

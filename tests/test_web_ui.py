@@ -446,3 +446,64 @@ def test_article_audit_endpoints():
     assert res_non_items.json().get("status") == "NOT_FOUND"
 
 
+def test_bilingual_ui_defaults_and_switching(monkeypatch):
+    """Verify open-source Web UI defaults to English (LTR), supports FA (RTL), and has no client leaks."""
+    monkeypatch.delenv("SERPTECT_DEFAULT_LANG", raising=False)
+
+    # 1. Health & UI config default to EN / LTR
+    res_cfg = client.get("/api/v1/ui-config")
+    assert res_cfg.status_code == 200
+    cfg = res_cfg.json()
+    assert cfg.get("status") == "SUCCESS"
+    assert cfg.get("default_lang") == "en"
+    assert cfg.get("default_dir") == "ltr"
+    assert cfg.get("supported_langs") == ["en", "fa"]
+
+    res_health = client.get("/health")
+    assert res_health.status_code == 200
+    assert res_health.json().get("default_lang") == "en"
+
+    # 2. Index HTML renders EN/LTR by default and includes i18n assets + switcher
+    res_en = client.get("/")
+    assert res_en.status_code == 200
+    assert '<html lang="en" dir="ltr" data-theme="light" data-default-lang="en">' in res_en.text
+    assert 'id="langSwitcher"' in res_en.text
+    assert '/static/js/i18n.js' in res_en.text
+    assert '/static/js/locales/dom_translations.js' in res_en.text
+    # Zero client-specific or demo_tenant leakage
+    assert "demo_tenant" not in res_en.text
+    assert "erfanhita" not in res_en.text.lower()
+
+    # 3. Query param ?lang=fa switches HTML shell to FA / RTL
+    res_fa_q = client.get("/?lang=fa")
+    assert res_fa_q.status_code == 200
+    assert '<html lang="fa" dir="rtl" data-theme="light" data-default-lang="en">' in res_fa_q.text
+
+    # 4. Env var SERPTECT_DEFAULT_LANG=fa overrides default to FA / RTL
+    monkeypatch.setenv("SERPTECT_DEFAULT_LANG", "fa")
+    res_cfg_fa = client.get("/api/v1/ui-config")
+    assert res_cfg_fa.status_code == 200
+    assert res_cfg_fa.json().get("default_lang") == "fa"
+    assert res_cfg_fa.json().get("default_dir") == "rtl"
+
+    res_fa_env = client.get("/")
+    assert res_fa_env.status_code == 200
+    assert '<html lang="fa" dir="rtl" data-theme="light" data-default-lang="fa">' in res_fa_env.text
+
+    # 5. Query param ?lang=en overrides FA env default
+    res_en_q = client.get("/?lang=en")
+    assert res_en_q.status_code == 200
+    assert '<html lang="en" dir="ltr" data-theme="light" data-default-lang="fa">' in res_en_q.text
+
+    # 6. i18n JS bundles are served cleanly
+    res_i18n = client.get("/static/js/i18n.js")
+    assert res_i18n.status_code == 200
+    assert "SerpTectI18n" in res_i18n.text
+
+    res_dom = client.get("/static/js/locales/dom_translations.js")
+    assert res_dom.status_code == 200
+    assert "registerDictionaries" in res_dom.text
+    assert '"ui.k001"' in res_dom.text
+
+
+

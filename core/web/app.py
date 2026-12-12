@@ -1,13 +1,17 @@
 """
 SerpTect — FastAPI Web Application
-Provides the unified REST API backend and serves the Persian RTL Web Management Dashboard.
+Provides the unified REST API backend and serves the bilingual (EN LTR / FA RTL) Web Management Dashboard.
+Defaults to English (en / LTR) unless overridden via SERPTECT_DEFAULT_LANG=fa.
 """
 
+import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI
+from typing import Optional
+from fastapi import FastAPI, Query
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from core.db import init_database
@@ -87,14 +91,58 @@ app.include_router(gsc_analytics_router)
 app.include_router(url_manager_router)
 
 
-@app.get("/", response_class=FileResponse)
-def serve_index():
-    """Serves the main Persian RTL single-page dashboard."""
+SUPPORTED_UI_LANGS = ("en", "fa")
+
+
+def get_default_ui_lang() -> str:
+    """Resolve default UI language from SERPTECT_DEFAULT_LANG (defaults to 'en')."""
+    raw = os.getenv("SERPTECT_DEFAULT_LANG", "en").strip().lower()
+    if raw in ("fa", "fa-ir", "persian"):
+        return "fa"
+    return "en"
+
+
+@app.get("/api/v1/ui-config")
+def get_ui_config():
+    """Returns Web UI internationalization defaults."""
+    default_lang = get_default_ui_lang()
+    return {
+        "status": "SUCCESS",
+        "default_lang": default_lang,
+        "default_dir": "rtl" if default_lang == "fa" else "ltr",
+        "supported_langs": list(SUPPORTED_UI_LANGS),
+    }
+
+
+@app.get("/", response_class=HTMLResponse)
+def serve_index(lang: Optional[str] = Query(default=None)):
+    """Serves the bilingual single-page dashboard (defaults to English LTR)."""
     index_file = TEMPLATES_DIR / "index.html"
-    return FileResponse(str(index_file))
+    html = index_file.read_text(encoding="utf-8")
+
+    default_lang = get_default_ui_lang()
+    if lang and lang.strip().lower() in ("en", "fa"):
+        effective_lang = lang.strip().lower()
+    else:
+        effective_lang = default_lang
+
+    effective_dir = "rtl" if effective_lang == "fa" else "ltr"
+    html = re.sub(
+        r"<html\b[^>]*>",
+        f'<html lang="{effective_lang}" dir="{effective_dir}" data-theme="light" data-default-lang="{default_lang}">',
+        html,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+    return HTMLResponse(content=html, media_type="text/html; charset=utf-8")
 
 
 @app.get("/health")
 def healthcheck():
     """Basic healthcheck endpoint."""
-    return {"status": "HEALTHY", "application": "SerpTect Web UI"}
+    return {
+        "status": "HEALTHY",
+        "application": "SerpTect Web UI",
+        "default_lang": get_default_ui_lang(),
+        "supported_langs": list(SUPPORTED_UI_LANGS),
+    }

@@ -15,7 +15,7 @@ A multi-tenant, deterministic SEO automation, technical auditing, keyword mappin
   - Fail-closed path guarding (`PathGuard`, `PreToolGuard`) keeping tenant workspaces (`tenants/<slug>/`) and SQLite databases strictly isolated.
   - Explicit provenance tags (`FIRST_PARTY_MEASURED`, `FIELD_OBSERVED`, `THIRD_PARTY_ESTIMATE`, `MODEL_HYPOTHESIS`) enforced across deliverables.
 - **FastAPI Web Dashboard & MCP Server (`core/web/`, `core/mcp_server.py`):**
-  - Interactive project dashboard, workboard, GSC analytics viewer, content brief DOCX builder, URL migration studio, and Model Context Protocol tool bindings.
+  - Interactive bilingual (English LTR default / Persian RTL toggle) project dashboard, workboard, GSC analytics viewer, content brief DOCX builder, URL migration studio, and Model Context Protocol tool bindings.
 
 ## Project Structure
 
@@ -61,6 +61,7 @@ cp .env.example .env
 ```
 
 Optional environment variables:
+- `SERPTECT_DEFAULT_LANG`: Default Web UI language — `en` (English LTR, default) or `fa` (Persian RTL). Users can switch languages live from the top bar.
 - `SERPTECT_HOME`: Optional external private client workspace root (used with editable install `pip install -e`).
 - `SERPTECT_GLOBAL_SKILLS_DIR`: Optional directory containing external read-only skill definitions.
 - `SERPTECT_PAGE_ARCH_ENGINE_DIR`: Optional directory containing `page_architecture_engine.py`.
@@ -75,6 +76,8 @@ python run_project.py --demo
 
 ```bash
 python run_web.py --host 127.0.0.1 --port 8000
+# Optional: default to Persian (RTL) instead of English (LTR)
+python run_web.py --lang fa --host 127.0.0.1 --port 8000
 ```
 
 ### 4. Run Tests

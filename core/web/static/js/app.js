@@ -1,6 +1,6 @@
 /**
  * SerpTect — Interactive Web Management Client
- * Multi-tenant, Persian RTL, Script-First Dashboard Controller
+ * Multi-tenant, Bilingual (EN LTR / FA RTL), Script-First Dashboard Controller
  */
 
 const EXCLUDED_FIXTURES = [
@@ -10,10 +10,10 @@ const EXCLUDED_FIXTURES = [
   "temp_tenant_iso_b"
 ];
 
-let storedTenant = localStorage.getItem("serptect_active_tenant") || "demo_tenant";
+let storedTenant = localStorage.getItem("serptect_active_tenant") || "";
 if (EXCLUDED_FIXTURES.includes(storedTenant)) {
-  storedTenant = "demo_tenant";
-  localStorage.setItem("serptect_active_tenant", "demo_tenant");
+  storedTenant = "";
+  localStorage.setItem("serptect_active_tenant", "");
 }
 
 const State = {
@@ -24,8 +24,43 @@ const State = {
   mappingsCache: {},
   driveItemsCache: {},
   tagUrlsCache: {},
+  pagesCache: {},
+  activePageTypeFilter: "ALL",
+  currentInspectedPageId: null,
+  activeBankSection: "ALL",
+  targetingMode: "REPAIRS",
+  allAlternativesExpanded: false,
+  activeAuditSub: "pages",
+  activeWrSub: "reports",
+  activeSettingsSub: "projects",
+  activeReportFilter: "ALL",
+  reportsCache: [],
 };
 window.State = State;
+
+function _tx(en, fa, vars) {
+  if (window.SerpTectI18n && typeof window.SerpTectI18n.tx === "function") {
+    return window.SerpTectI18n.tx(en, fa, vars);
+  }
+  if (!vars || typeof en !== "string") return en;
+  return en.replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) =>
+    Object.prototype.hasOwnProperty.call(vars, k) && vars[k] !== undefined && vars[k] !== null
+      ? String(vars[k])
+      : m
+  );
+}
+
+function _isRtl() {
+  return Boolean(window.SerpTectI18n && window.SerpTectI18n.isRtl());
+}
+
+function _locale() {
+  return window.SerpTectI18n ? window.SerpTectI18n.getLocale() : "en-US";
+}
+
+function _pctSym() {
+  return _isRtl() ? "٪" : "%";
+}
 
 // Utilities
 function escapeHtml(str) {
@@ -38,6 +73,7 @@ function escapeHtml(str) {
 }
 function showToast(message, type = "success") {
   const container = document.getElementById("toastContainer");
+  if (!container) return;
   const toast = document.createElement("div");
   toast.className = `toast ${type}`;
   toast.innerHTML = `<span>${type === "success" ? "✓" : "⚠"}</span><span>${message}</span>`;
@@ -49,15 +85,23 @@ function showToast(message, type = "success") {
 }
 
 function formatNumber(num) {
-  if (num === null || num === undefined) return "۰";
-  return Number(num).toLocaleString("fa-IR");
+  if (num === null || num === undefined || num === "" || Number.isNaN(Number(num))) {
+    return window.SerpTectI18n ? window.SerpTectI18n.formatNumber(0) : "0";
+  }
+  if (window.SerpTectI18n && typeof window.SerpTectI18n.formatNumber === "function") {
+    return window.SerpTectI18n.formatNumber(num);
+  }
+  return Number(num).toLocaleString(_locale());
 }
 
 function formatDate(isoStr) {
   if (!isoStr) return "-";
+  if (window.SerpTectI18n && typeof window.SerpTectI18n.formatDateTime === "function") {
+    return window.SerpTectI18n.formatDateTime(isoStr);
+  }
   try {
     const d = new Date(isoStr);
-    return d.toLocaleDateString("fa-IR") + " " + d.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleDateString(_locale()) + " " + d.toLocaleTimeString(_locale(), { hour: "2-digit", minute: "2-digit" });
   } catch {
     return isoStr;
   }
@@ -110,7 +154,9 @@ function initSidebarToggle() {
   }
 
   const updateToggleButtons = (collapsed) => {
-    const title = collapsed ? "باز کردن سایدبار (Ctrl+B)" : "جمع‌کردن سایدبار (Ctrl+B)";
+    const title = collapsed
+      ? _tx("Expand sidebar (Ctrl+B)", "باز کردن منو (Ctrl+B)")
+      : _tx("Collapse sidebar (Ctrl+B)", "جمع کردن منو (Ctrl+B)");
     const sidebarBtn = document.getElementById("sidebarToggleBtn");
     if (sidebarBtn) {
       sidebarBtn.title = title;
@@ -121,6 +167,10 @@ function initSidebarToggle() {
       headerBtn.title = title;
       headerBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
     }
+  };
+  window._updateSidebarToggleTooltips = () => {
+    const isColl = (document.querySelector(".app-container") || document.body).classList.contains("sidebar-collapsed");
+    updateToggleButtons(isColl);
   };
 
   const toggleSidebar = (e) => {
@@ -239,7 +289,7 @@ function initNavigation() {
   safeListen("btnSubmitReviewAction", "click", submitReviewAction);
   safeListen("btnConfirmDriveSync", "click", confirmDriveSync);
   safeListen("refreshBtn", "click", () => {
-    showToast("در حال تازه‌سازی داده‌های سامانه...");
+    showToast(_tx("Refreshing workspace data...", "در حال تازه‌سازی داده‌های سامانه..."));
     loadCurrentView();
   });
 
@@ -247,13 +297,7 @@ function initNavigation() {
   const tSelect = document.getElementById("tenantSelect");
   if (tSelect) {
     tSelect.addEventListener("change", (e) => {
-      State.activeTenant = e.target.value;
-      localStorage.setItem("serptect_active_tenant", State.activeTenant);
-      closeContentBrief();
-      refreshContentBriefsBadge();
-      if (window.refreshGscSidebarStatus) window.refreshGscSidebarStatus();
-      showToast(`پروژه فعال به '${State.activeTenant}' تغییر یافت.`);
-      loadCurrentView();
+      activateTenant(e.target.value, { reloadView: true, notify: true });
     });
   }
 
@@ -348,16 +392,99 @@ function initNavigation() {
     const el = document.getElementById("reportViewerContent");
     if (el) {
       navigator.clipboard.writeText(el.innerText);
-      showToast("متن کامل گزارش در کلیپ‌بورد کپی شد.");
+      showToast(_tx("Report copied to clipboard.", "متن کامل گزارش در کلیپ‌بورد کپی شد."));
     }
   });
 }
 
-State.activeAuditSub = "pages";
-State.activeWrSub = "reports";
-State.activeSettingsSub = "projects";
-State.activeReportFilter = "ALL";
-State.reportsCache = [];
+function resetProjectState(nextTenant) {
+  State.pagesCache = {};
+  State.mappingsCache = {};
+  State.driveItemsCache = {};
+  State.reportsCache = [];
+  State.currentInspectedPageId = null;
+  State.allAlternativesExpanded = false;
+
+  // Reset dynamically populated filter dropdowns so previous project data never leaks
+  const pillarSel = document.getElementById("pagePillarFilter");
+  if (pillarSel) {
+    while (pillarSel.options.length > 1) pillarSel.remove(1);
+    pillarSel.value = "ALL";
+  }
+  const selCatFilter = document.getElementById("selectedServicesCategoryFilter");
+  if (selCatFilter) {
+    while (selCatFilter.options.length > 1) selCatFilter.remove(1);
+    selCatFilter.value = "ALL";
+  }
+
+  // Reset article audit & content briefs state
+  if (typeof ArticleAuditState === "object") {
+    ArticleAuditState.items = [];
+    ArticleAuditState.summary = null;
+    ArticleAuditState.currentScope = "TRUE_BLOG";
+    ArticleAuditState.currentAction = "ALL";
+    ArticleAuditState.searchQuery = "";
+  }
+  const aaBadge = document.getElementById("articleAuditBadge");
+  if (aaBadge) aaBadge.textContent = "";
+
+  if (typeof ContentBriefsState === "object") {
+    ContentBriefsState.categories = [];
+    ContentBriefsState.briefs = [];
+    ContentBriefsState.activeBriefId = null;
+    ContentBriefsState.activeBriefPayload = null;
+    ContentBriefsState.totalAll = 0;
+  }
+  const cbBadge = document.getElementById("contentBriefsBadge");
+  if (cbBadge) {
+    cbBadge.textContent = "";
+    cbBadge.style.display = "none";
+  }
+  const readerWrap = document.getElementById("briefInlineReader");
+  if (readerWrap) readerWrap.style.display = "none";
+
+  // Reset competitors & BM25 preview
+  const bm25 = document.getElementById("bm25ResultsContainer");
+  if (bm25) {
+    bm25.style.display = "none";
+    bm25.innerHTML = "";
+  }
+
+  // Hide monthly report card until verified for active tenant
+  const mPanel = document.getElementById("monthlyReportPanel");
+  if (mPanel) mPanel.style.display = "none";
+
+  // Reset modular sub-controllers
+  if (window.resetGscState) window.resetGscState();
+  if (window.resetUrlManagerState) window.resetUrlManagerState();
+  if (window.CrawlStudio && window.CrawlStudio.resetStateForTenant) {
+    window.CrawlStudio.resetStateForTenant(nextTenant || "");
+  }
+}
+
+function activateTenant(slug, opts = {}) {
+  const next = String(slug || "");
+  const changed = State.activeTenant !== next;
+  State.activeTenant = next;
+  try {
+    localStorage.setItem("serptect_active_tenant", next);
+  } catch (e) {}
+
+  const sel = document.getElementById("tenantSelect");
+  if (sel && sel.value !== next) sel.value = next;
+
+  if (changed) {
+    resetProjectState(next);
+  }
+  refreshContentBriefsBadge();
+  if (window.refreshGscSidebarStatus) window.refreshGscSidebarStatus();
+  if (opts.notify && next) {
+    showToast(_tx("Active project switched to '{slug}'.", "پروژه فعال به «{slug}» تغییر یافت.", { slug: next }));
+  }
+  if (opts.reloadView !== false) {
+    loadCurrentView();
+  }
+}
 
 function switchSiteAuditSub(sub) {
   State.activeAuditSub = sub || "pages";
@@ -412,41 +539,41 @@ function renderCommandPalette(query) {
   const list = document.getElementById("cmdPaletteList");
   if (!list) return;
   const actions = [
-    { label: "نمای کلی پروژه", hint: "Overview", run: () => switchTab("dashboard") },
-    { label: "سرچ کنسول — نمای کلی و نمودار روند", hint: "Search Console", run: () => window.openGscSection && window.openGscSection("overview") },
-    { label: "سرچ کنسول — عملکرد کامل سایت", hint: "Search Console", run: () => window.openGscSection && window.openGscSection("performance") },
-    { label: "سرچ کنسول — تغییرات، Z-Score و افت‌ها", hint: "Search Console", run: () => window.openGscSection && window.openGscSection("changes") },
-    { label: "سرچ کنسول — فرصت‌های رشد و رقابت HHI", hint: "Search Console", run: () => window.openGscSection && window.openGscSection("insights") },
-    { label: "سرچ کنسول — سلامت ایندکس و سایت‌مپ", hint: "Search Console", run: () => window.openGscSection && window.openGscSection("index_health") },
-    { label: "سرچ کنسول — کاوشگر کلمه و صفحه", hint: "Search Console", run: () => window.openGscSection && window.openGscSection("explorer") },
-    { label: "معماری تعمیرات و دستگاه‌ها (+ زیرمجموعه‌ها)", hint: "کلمات و معماری", run: () => window.jumpToArchitectureSection("REPAIRS") },
-    { label: "معماری برندها (اولویت کارفرما و بقیه)", hint: "کلمات و معماری", run: () => window.jumpToArchitectureSection("BRANDS") },
-    { label: "معماری مقالات و وبلاگ", hint: "کلمات و معماری", run: () => window.jumpToArchitectureSection("BLOG") },
-    { label: "مدیریت URL و مهاجرت — نقشه ریدایرکت ۳۰۱ و ۴۱۰", hint: "مدیریت URL", run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("redirects"); } },
-    { label: "مدیریت URL و مهاجرت — صفحات جدید (CREATE)", hint: "مدیریت URL", run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("new_pages"); } },
-    { label: "مدیریت URL و مهاجرت — معماری نهایی سایت جدید", hint: "مدیریت URL", run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("blueprint"); } },
-    { label: "مدیریت URL و مهاجرت — ممیزی سایت‌مپ و قوانین سرور", hint: "مدیریت URL", run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("sitemap_server"); } },
-    { label: "بانک کلمات کلیدی", hint: "جستجوی کلمات", run: () => { switchTab("keywords"); switchKwSubTab("bank"); loadKeywordBank(); } },
-    { label: "میز کار ویرایش سئو تایتل و H1 (۳۰ خدمت)", hint: "ویرایشگر تایتل", run: () => { switchTab("keywords"); switchKwSubTab("selected-30"); loadSelectedServices(); } },
-    { label: "ممیزی سایت — مقالات و صفحات (هرس و کانیبالیزیشن)", hint: "ممیزی سایت", run: () => { switchTab("site_audit"); switchSiteAuditSub("pages"); } },
-    { label: "ممیزی سایت — سئوی فنی و خزش", hint: "ممیزی سایت", run: () => { switchTab("site_audit"); switchSiteAuditSub("technical"); } },
-    { label: "ممیزی سایت — تگ‌ها و ریدایرکت ۳۰۱", hint: "ممیزی سایت", run: () => { switchTab("site_audit"); switchSiteAuditSub("tags"); } },
-    { label: "بریف محتوایی (مقالات، دستگاه‌ها، برندها و خروجی Word)", hint: "بریف محتوایی", run: () => switchTab("content_briefs") },
-    { label: "رقبا و تحلیل محتوا (BM25)", hint: "رقبا", run: () => switchTab("competitors") },
-    { label: "گزارش‌ها و فایل‌های تحویلی اکسل", hint: "کارها و گزارش‌ها", run: () => { switchTab("workboard_reports"); switchWorkboardReportsSub("reports"); } },
-    { label: "میز کار و تسک‌ها (کانبان)", hint: "کارها و گزارش‌ها", run: () => { switchTab("workboard_reports"); switchWorkboardReportsSub("workboard"); } },
-    { label: "مدیریت پروژه‌ها و ثبت پروژه جدید", hint: "تنظیمات", run: () => { switchTab("settings_hub"); switchSettingsSub("projects"); } },
-    { label: "آرشیو Google Drive", hint: "تنظیمات", run: () => { switchTab("settings_hub"); switchSettingsSub("gdrive"); } },
-    { label: "تغییر تم روشن / تیره", hint: "ظاهر پنل", run: () => window.toggleTheme() },
+    { label: _tx("Project Overview", "نمای کلی پروژه"), hint: _tx("Overview", "نمای کلی"), run: () => switchTab("dashboard") },
+    { label: _tx("Search Console — Overview & Trends", "سرچ کنسول — نمای کلی و نمودار روند"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("overview") },
+    { label: _tx("Search Console — Site Performance", "سرچ کنسول — عملکرد کامل سایت"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("performance") },
+    { label: _tx("Search Console — Changes, Z-Score & Drops", "سرچ کنسول — تغییرات، Z-Score و افت‌ها"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("changes") },
+    { label: _tx("Search Console — Opportunities & HHI", "سرچ کنسول — فرصت‌های رشد و رقابت HHI"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("insights") },
+    { label: _tx("Search Console — Index Health & Sitemaps", "سرچ کنسول — سلامت ایندکس و سایت‌مپ"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("index_health") },
+    { label: _tx("Search Console — Query & Page Explorer", "سرچ کنسول — کاوشگر کلمه و صفحه"), hint: _tx("Search Console", "سرچ کنسول"), run: () => window.openGscSection && window.openGscSection("explorer") },
+    { label: _tx("Architecture — Services & Core Pages", "معماری خدمات و صفحات اصلی (+ زیرمجموعه‌ها)"), hint: _tx("Architecture", "کلمات و معماری"), run: () => window.jumpToArchitectureSection("REPAIRS") },
+    { label: _tx("Architecture — Brands & Hubs", "معماری برندها (اولویت پروژه و سایر)"), hint: _tx("Architecture", "کلمات و معماری"), run: () => window.jumpToArchitectureSection("BRANDS") },
+    { label: _tx("Architecture — Blog & Articles", "معماری مقالات و وبلاگ"), hint: _tx("Architecture", "کلمات و معماری"), run: () => window.jumpToArchitectureSection("BLOG") },
+    { label: _tx("URL Manager — 301 & 410 Redirect Map", "مدیریت URL و مهاجرت — نقشه ریدایرکت ۳۰۱ و ۴۱۰"), hint: _tx("URL Manager", "مدیریت URL"), run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("redirects"); } },
+    { label: _tx("URL Manager — New Pages (CREATE)", "مدیریت URL و مهاجرت — صفحات جدید (CREATE)"), hint: _tx("URL Manager", "مدیریت URL"), run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("new_pages"); } },
+    { label: _tx("URL Manager — Target Site Architecture", "مدیریت URL و مهاجرت — معماری نهایی سایت جدید"), hint: _tx("URL Manager", "مدیریت URL"), run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("blueprint"); } },
+    { label: _tx("URL Manager — Sitemap Audit & Server Rules", "مدیریت URL و مهاجرت — ممیزی سایت‌مپ و قوانین سرور"), hint: _tx("URL Manager", "مدیریت URL"), run: () => { switchTab("url_manager"); window.switchUrlManagerSub && window.switchUrlManagerSub("sitemap_server"); } },
+    { label: _tx("Keyword Bank", "بانک کلمات کلیدی"), hint: _tx("Keywords", "جستجوی کلمات"), run: () => { switchTab("keywords"); switchKwSubTab("bank"); loadKeywordBank(); } },
+    { label: _tx("SEO Title & H1 Workbench", "میز کار ویرایش سئو تایتل و H1"), hint: _tx("Title Editor", "ویرایشگر تایتل"), run: () => { switchTab("keywords"); switchKwSubTab("selected-30"); loadSelectedServices(); } },
+    { label: _tx("Site Audit — Content Pruning & Cannibalization", "ممیزی سایت — مقالات و صفحات (هرس و کانیبالیزیشن)"), hint: _tx("Site Audit", "ممیزی سایت"), run: () => { switchTab("site_audit"); switchSiteAuditSub("pages"); } },
+    { label: _tx("Site Audit — Technical SEO & Crawl Studio", "ممیزی سایت — سئوی فنی و خزش"), hint: _tx("Site Audit", "ممیزی سایت"), run: () => { switchTab("site_audit"); switchSiteAuditSub("technical"); } },
+    { label: _tx("Site Audit — Tags & 301 Redirects", "ممیزی سایت — تگ‌ها و ریدایرکت ۳۰۱"), hint: _tx("Site Audit", "ممیزی سایت"), run: () => { switchTab("site_audit"); switchSiteAuditSub("tags"); } },
+    { label: _tx("Content Briefs (Articles, Landings & DOCX Export)", "بریف محتوایی (مقالات، لندینگ‌ها و خروجی Word)"), hint: _tx("Content Briefs", "بریف محتوایی"), run: () => switchTab("content_briefs") },
+    { label: _tx("Competitors & BM25 Content Analysis", "رقبا و تحلیل محتوا (BM25)"), hint: _tx("Competitors", "رقبا"), run: () => switchTab("competitors") },
+    { label: _tx("Reports & Deliverables", "گزارش‌ها و فایل‌های تحویلی"), hint: _tx("Tasks & Reports", "کارها و گزارش‌ها"), run: () => { switchTab("workboard_reports"); switchWorkboardReportsSub("reports"); } },
+    { label: _tx("Workboard & Tasks (Kanban)", "میز کار و تسک‌ها (کانبان)"), hint: _tx("Tasks & Reports", "کارها و گزارش‌ها"), run: () => { switchTab("workboard_reports"); switchWorkboardReportsSub("workboard"); } },
+    { label: _tx("Projects & New Project Setup", "مدیریت پروژه‌ها و ثبت پروژه جدید"), hint: _tx("Settings", "تنظیمات"), run: () => { switchTab("settings_hub"); switchSettingsSub("projects"); } },
+    { label: _tx("Google Drive Archive", "آرشیو Google Drive"), hint: _tx("Settings", "تنظیمات"), run: () => { switchTab("settings_hub"); switchSettingsSub("gdrive"); } },
+    { label: _tx("Toggle Light / Dark Theme", "تغییر تم روشن / تیره"), hint: _tx("Appearance", "ظاهر پنل"), run: () => window.toggleTheme() },
   ];
   const q = (query || "").trim().toLowerCase();
   const filtered = q ? actions.filter(a => a.label.toLowerCase().includes(q) || a.hint.toLowerCase().includes(q)) : actions;
   list.innerHTML = filtered.map((a, idx) => `
     <button type="button" class="cmd-item" data-cmd-idx="${idx}">
-      <span>${a.label}</span>
-      <small>${a.hint}</small>
+      <span>${escapeHtml(a.label)}</span>
+      <small>${escapeHtml(a.hint)}</small>
     </button>
-  `).join("") || `<div style="padding:14px; text-align:center; color:var(--text-muted); font-size:0.82rem;">موردی یافت نشد.</div>`;
+  `).join("") || `<div style="padding:14px; text-align:center; color:var(--text-muted); font-size:0.82rem;">${escapeHtml(_tx("No matching commands found.", "موردی یافت نشد."))}</div>`;
   list.querySelectorAll(".cmd-item").forEach((el, idx) => {
     el.addEventListener("click", () => {
       closeModal("commandPaletteModal");
@@ -508,15 +635,26 @@ async function fetchTenants() {
     const data = await res.json();
     if (data.status === "SUCCESS") {
       const allT = data.tenants || [];
-      State.tenants = allT.filter(t => 
-        !EXCLUDED_FIXTURES.includes(t.slug) && 
-        t.status !== "FIXTURE" && 
+      State.tenants = allT.filter(t =>
+        !EXCLUDED_FIXTURES.includes(t.slug) &&
+        t.status !== "FIXTURE" &&
         t.status !== "TEST" &&
         !t.profile?.is_test_fixture
       );
 
       const select = document.getElementById("tenantSelect");
+      if (!select) return;
       select.innerHTML = "";
+
+      if (State.tenants.length === 0) {
+        State.activeTenant = "";
+        localStorage.setItem("serptect_active_tenant", "");
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = _tx("No projects yet — create one", "پروژه‌ای ثبت نشده — ایجاد پروژه");
+        select.appendChild(opt);
+        return;
+      }
 
       let hasActive = false;
       State.tenants.forEach(t => {
@@ -543,14 +681,50 @@ async function fetchTenants() {
 
 // 1. DECLUTTERED EXECUTIVE OVERVIEW LOADER (Real SEO Metrics — Zero WAL/SEMRUSH Noise)
 async function loadDashboard() {
+  const t = State.activeTenant;
+  const grid = document.getElementById("dashGlobalStats");
+  const projContainer = document.getElementById("dashActiveProjectContent");
+  const activeBadge = document.getElementById("dashActiveProjectBadge");
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+
+  if (!t) {
+    if (grid) {
+      grid.innerHTML = `
+        <div class="stat-card"><div class="stat-label">${escapeHtml(_tx("Target Architecture Pages", "کل صفحات هدف معماری"))}</div><div class="stat-value">${formatNumber(0)}</div><div class="stat-desc">${escapeHtml(_tx("No active project selected", "پروژه‌ای انتخاب نشده است"))}</div></div>
+        <div class="stat-card"><div class="stat-label">${escapeHtml(_tx("Active Keywords", "کلمات کلیدی فعال"))}</div><div class="stat-value">${formatNumber(0)}</div><div class="stat-desc">—</div></div>
+        <div class="stat-card"><div class="stat-label">${escapeHtml(_tx("Published Blog Articles", "مقالات واقعی وبلاگ زنده"))}</div><div class="stat-value">${formatNumber(0)}</div><div class="stat-desc">—</div></div>
+        <div class="stat-card"><div class="stat-label">${escapeHtml(_tx("Technical Audit Findings", "یافته‌های ممیزی فنی"))}</div><div class="stat-value">${formatNumber(0)}</div><div class="stat-desc">—</div></div>
+      `;
+    }
+    setTxt("dashCountRepairs", _tx("{count} pages", "{count} صفحه", { count: formatNumber(0) }));
+    setTxt("dashMetaRepairs", _tx("Create a project to populate your architecture.", "برای مشاهده معماری، یک پروژه جدید ایجاد کنید."));
+    setTxt("dashCountBrands", _tx("{count} brands", "{count} برند", { count: formatNumber(0) }));
+    setTxt("dashMetaBrands", "—");
+    setTxt("dashCountBlog", _tx("{count} articles", "{count} مقاله", { count: formatNumber(0) }));
+    setTxt("dashMetaBlog", "—");
+    if (activeBadge) activeBadge.textContent = _tx("No Project", "بدون پروژه");
+    if (projContainer) {
+      projContainer.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div>
+            <strong>${escapeHtml(_tx("Welcome to SerpTect", "به SerpTect خوش آمدید"))}</strong>
+            <div style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">${escapeHtml(_tx("Create your first SEO project to start crawling, mapping keywords, and building reports.", "اولین پروژه سئوی خود را ایجاد کنید تا خزش، نگاشت کلمات و گزارش‌گیری آغاز شود."))}</div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openModal('newProjectModal')">${escapeHtml(_tx("+ New Project", "+ ثبت پروژه جدید"))}</button>
+        </div>
+      `;
+    }
+    return;
+  }
+
   try {
-    const t = State.activeTenant || "demo_tenant";
-    const [resOv, resPages, resBank, resAudit, resTech] = await Promise.all([
+    const [resOv, resPages, resBank, resAudit, resTech, resReports] = await Promise.all([
       fetch(`/api/v1/dashboard/overview?tenant_slug=${encodeURIComponent(t)}`),
       fetch(`/api/v1/projects/${encodeURIComponent(t)}/keywords/pages?limit=1`),
       fetch(`/api/v1/projects/${encodeURIComponent(t)}/keywords/bank?limit=1`),
       fetch(`/api/v1/projects/${encodeURIComponent(t)}/article-audit/summary`),
       fetch(`/api/v1/projects/${encodeURIComponent(t)}/technical/findings`),
+      fetch(`/api/v1/projects/${encodeURIComponent(t)}/reports`),
     ]);
 
     const ov = resOv.ok ? await resOv.json() : {};
@@ -558,82 +732,120 @@ async function loadDashboard() {
     const bk = resBank.ok ? await resBank.json() : {};
     const au = resAudit.ok ? await resAudit.json() : {};
     const tc = resTech.ok ? await resTech.json() : {};
+    const rp = resReports.ok ? await resReports.json() : {};
 
     const sum = pg.summary || {};
     const sc = bk.section_counts || {};
     const stats = ov.global_stats || {};
     const proj = ov.active_project || {};
 
-    const grid = document.getElementById("dashGlobalStats");
     if (grid) {
       grid.innerHTML = `
         <div class="stat-card">
-          <div class="stat-label">کل صفحات هدف معماری</div>
+          <div class="stat-label">${escapeHtml(_tx("Target Architecture Pages", "کل صفحات هدف معماری"))}</div>
           <div class="stat-value">${formatNumber(sum.total_pages || 0)}</div>
-          <div class="stat-desc">${formatNumber(sum.repairs_total || 0)} تعمیرات • ${formatNumber(sum.brands_total || 0)} برند • ${formatNumber(sum.blog_articles || 0)} مقاله</div>
+          <div class="stat-desc">${escapeHtml(_tx("{svc} services • {brd} brands • {blog} articles", "{svc} خدمات • {brd} برند • {blog} مقاله", { svc: formatNumber(sum.repairs_total || 0), brd: formatNumber(sum.brands_total || 0), blog: formatNumber(sum.blog_articles || 0) }))}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">کلمات کلیدی فعال (بدون نصب)</div>
+          <div class="stat-label">${escapeHtml(_tx("Active Keywords", "کلمات کلیدی فعال"))}</div>
           <div class="stat-value">${formatNumber(sc.ALL || bk.total_matching || 0)}</div>
-          <div class="stat-desc">${formatNumber(sc.REPAIRS || 0)} تعمیرات • ${formatNumber(sc.BRANDS || 0)} برند • ${formatNumber(sc.BLOG || 0)} بلاگ</div>
+          <div class="stat-desc">${escapeHtml(_tx("{svc} services • {brd} brands • {blog} blog", "{svc} خدمات • {brd} برند • {blog} بلاگ", { svc: formatNumber(sc.REPAIRS || 0), brd: formatNumber(sc.BRANDS || 0), blog: formatNumber(sc.BLOG || 0) }))}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">مقالات واقعی وبلاگ زنده</div>
+          <div class="stat-label">${escapeHtml(_tx("Published Blog Articles", "مقالات واقعی وبلاگ زنده"))}</div>
           <div class="stat-value">${formatNumber(au.true_blog_count || au.total_articles || 0)}</div>
-          <div class="stat-desc">${formatNumber(au.non_blog_commercial_count || 0)} صفحه غیربلاگی تفکیک‌شده</div>
+          <div class="stat-desc">${escapeHtml(_tx("{count} commercial pages separated", "{count} صفحه غیربلاگی تفکیک‌شده", { count: formatNumber(au.non_blog_commercial_count || 0) }))}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">یافته‌های ممیزی فنی</div>
+          <div class="stat-label">${escapeHtml(_tx("Technical Audit Findings", "یافته‌های ممیزی فنی"))}</div>
           <div class="stat-value">${formatNumber(tc.total_findings || 0)}</div>
-          <div class="stat-desc">${formatNumber(tc.critical_count || 0)} مورد بحرانی نیازمند رسیدگی</div>
+          <div class="stat-desc">${escapeHtml(_tx("{count} critical issues requiring attention", "{count} مورد بحرانی نیازمند رسیدگی", { count: formatNumber(tc.critical_count || 0) }))}</div>
         </div>
       `;
     }
 
     // Populate 3-Section Quick Cards
-    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    setTxt("dashCountRepairs", `${formatNumber(sum.repairs_total || 0)} صفحه`);
-    setTxt("dashMetaRepairs", `${formatNumber(sum.repairs_appliances || 0)} دستگاه اصلی • ${formatNumber(sum.repairs_cat_brand || 0)} زیرمجموعه دستگاه+برند • ${formatNumber(sum.repairs_other || 0)} سایر تعمیرات`);
-    setTxt("dashCountBrands", `${formatNumber(sum.brands_total || 0)} برند`);
-    setTxt("dashMetaBrands", `اولویت ۱: ${formatNumber(sum.brands_p1 || 0)} • اولویت ۲: ${formatNumber(sum.brands_p2 || 0)} • اولویت ۳: ${formatNumber(sum.brands_p3 || 0)} (${formatNumber(sum.brands_optimize || 0)} زنده + ${formatNumber(sum.brands_create || 0)} جدید)`);
-    setTxt("dashCountBlog", `${formatNumber(sum.blog_articles || 0)} مقاله`);
-    setTxt("dashMetaBlog", `${formatNumber(sum.blog_keep || 0)} مقاله زنده فعال • ${formatNumber(sum.blog_new_converting || 0)} جدید • ${formatNumber(sum.blog_redirects || 0)} ادغام ۳۰۱`);
+    setTxt("dashCountRepairs", _tx("{count} pages", "{count} صفحه", { count: formatNumber(sum.repairs_total || 0) }));
+    setTxt(
+      "dashMetaRepairs",
+      _tx(
+        "{pri} primary categories • {sub} category + brand • {other} other existing",
+        "{pri} دسته اصلی • {sub} زیرمجموعه دسته+برند • {other} سایر صفحات",
+        {
+          pri: formatNumber(sum.repairs_appliances || 0),
+          sub: formatNumber(sum.repairs_cat_brand || 0),
+          other: formatNumber(sum.repairs_other || 0),
+        }
+      )
+    );
+    setTxt("dashCountBrands", _tx("{count} brands", "{count} برند", { count: formatNumber(sum.brands_total || 0) }));
+    setTxt(
+      "dashMetaBrands",
+      _tx(
+        "P1: {p1} • P2: {p2} • P3: {p3} ({opt} live + {crt} new)",
+        "اولویت ۱: {p1} • اولویت ۲: {p2} • اولویت ۳: {p3} ({opt} زنده + {crt} جدید)",
+        {
+          p1: formatNumber(sum.brands_p1 || 0),
+          p2: formatNumber(sum.brands_p2 || 0),
+          p3: formatNumber(sum.brands_p3 || 0),
+          opt: formatNumber(sum.brands_optimize || 0),
+          crt: formatNumber(sum.brands_create || 0),
+        }
+      )
+    );
+    setTxt("dashCountBlog", _tx("{count} articles", "{count} مقاله", { count: formatNumber(sum.blog_articles || 0) }));
+    setTxt(
+      "dashMetaBlog",
+      _tx(
+        "{keep} live active • {newc} new • {red} 301 merges",
+        "{keep} مقاله زنده فعال • {newc} جدید • {red} ادغام ۳۰۱",
+        {
+          keep: formatNumber(sum.blog_keep || 0),
+          newc: formatNumber(sum.blog_new_converting || 0),
+          red: formatNumber(sum.blog_redirects || 0),
+        }
+      )
+    );
 
     // Approvals Badge (only show if > 0)
     const badge = document.getElementById("approvalsBadge");
     if (badge) {
       if (stats.pending_approvals_count > 0) {
-        badge.textContent = stats.pending_approvals_count;
+        badge.textContent = formatNumber(stats.pending_approvals_count);
         badge.style.display = "inline-flex";
       } else {
         badge.style.display = "none";
       }
     }
 
-    const activeBadge = document.getElementById("dashActiveProjectBadge");
     if (activeBadge) activeBadge.textContent = proj.brand_name || t;
 
-    const projContainer = document.getElementById("dashActiveProjectContent");
     if (projContainer) {
-      const domainUrl = proj.primary_domain || "https://example.com";
+      const domainUrl = proj.primary_domain || "";
       const dl = (fn) => `/api/v1/projects/${encodeURIComponent(t)}/reports/download?filename=${encodeURIComponent(fn)}`;
+      const availableReports = rp.reports || [];
+      const xlsxReports = availableReports.filter(r => (r.extension || "").toLowerCase() === ".xlsx").slice(0, 4);
+      const quickFilesHtml = xlsxReports.length > 0
+        ? xlsxReports.map(r => `<a href="${dl(r.filename)}" download class="btn btn-secondary btn-xs"><bdi dir="ltr">${escapeHtml(r.filename)}</bdi></a>`).join("")
+        : `<span style="font-size:0.8rem; color:var(--text-muted);">${escapeHtml(_tx("No spreadsheet deliverables generated yet.", "هنوز فایل اکسل تحویلی تولید نشده است."))}</span>`;
+
       projContainer.innerHTML = `
         <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:16px; align-items:start;">
           <div>
-            <div style="font-size:0.76rem; color:var(--text-muted);">دامنه و برند فعال</div>
-            <div style="font-size:1rem; font-weight:700; color:var(--text-main); margin-top:3px;">${proj.brand_name || t}</div>
-            <a href="${domainUrl}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.8rem; margin-top:2px;"><bdi dir="ltr">${domainUrl}</bdi> ↗</a>
+            <div style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(_tx("Active Brand & Domain", "دامنه و برند فعال"))}</div>
+            <div style="font-size:1rem; font-weight:700; color:var(--text-main); margin-top:3px;">${escapeHtml(proj.brand_name || t)}</div>
+            ${domainUrl
+              ? `<a href="${escapeHtml(domainUrl)}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.8rem; margin-top:2px;"><bdi dir="ltr">${escapeHtml(domainUrl)}</bdi> ↗</a>`
+              : `<span style="font-size:0.8rem; color:var(--text-muted);">—</span>`}
           </div>
           <div>
-            <div style="font-size:0.76rem; color:var(--text-muted);">سیاست دامنه</div>
-            <div style="font-size:0.86rem; font-weight:600; color:var(--text-main); margin-top:4px;">حاکمیت معماری صفحات و ایزوله‌سازی داده</div>
+            <div style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(_tx("Workspace Isolation", "سیاست دامنه"))}</div>
+            <div style="font-size:0.86rem; font-weight:600; color:var(--text-main); margin-top:4px;">${escapeHtml(_tx("Strict tenant isolation & deterministic SEO governance", "حاکمیت معماری صفحات و ایزوله‌سازی داده"))}</div>
           </div>
           <div>
-            <div style="font-size:0.76rem; color:var(--text-muted);">دانلود سریع فایل‌های اکسل نهایی</div>
+            <div style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(_tx("Quick Export Downloads", "دانلود سریع فایل‌های اکسل نهایی"))}</div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
-              <a href="${dl(`${t}_keyword_targeting_master_map.xlsx`)}" download class="btn btn-secondary btn-xs">Master Map</a>
-              <a href="${dl(`${t}_brand_priority_keyword_research.xlsx`)}" download class="btn btn-secondary btn-xs">Brands</a>
-              <a href="${dl(`${t}_blog_targeting_and_audit.xlsx`)}" download class="btn btn-secondary btn-xs">Blog Audit</a>
+              ${quickFilesHtml}
             </div>
           </div>
         </div>
@@ -651,30 +863,38 @@ async function loadProjects() {
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
-    const tenants = (data.tenants || []).filter(t => 
-      !EXCLUDED_FIXTURES.includes(t.slug) && 
-      t.status !== "FIXTURE" && 
-      t.status !== "TEST" && 
+    const tenants = (data.tenants || []).filter(t =>
+      !EXCLUDED_FIXTURES.includes(t.slug) &&
+      t.status !== "FIXTURE" &&
+      t.status !== "TEST" &&
       !t.profile?.is_test_fixture
     );
 
-    document.getElementById("projectsCount").textContent = tenants.length;
+    const cntEl = document.getElementById("projectsCount");
+    if (cntEl) cntEl.textContent = formatNumber(tenants.length);
     const tbody = document.getElementById("projectsTableBody");
+    if (!tbody) return;
+
+    if (tenants.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">${escapeHtml(_tx("No projects registered yet. Click '+ New Project' to create one.", "هنوز پروژه‌ای ثبت نشده است. روی «+ ثبت پروژه جدید» کلیک کنید."))}</td></tr>`;
+      return;
+    }
+
     tbody.innerHTML = tenants.map(t => {
       const isCur = t.slug === State.activeTenant;
       const proj = t.primary_project || {};
       return `
         <tr style="${isCur ? "background:rgba(59,130,246,0.08);" : ""}">
-          <td><strong>${t.brand_name_fa || t.slug}</strong></td>
-          <td><code>${t.slug}</code></td>
-          <td><a href="${t.primary_domain}" target="_blank" style="color:var(--accent-blue); text-decoration:none;">${t.primary_domain}</a></td>
+          <td><strong>${escapeHtml(t.brand_name_fa || t.slug)}</strong></td>
+          <td><code>${escapeHtml(t.slug)}</code></td>
+          <td><a href="${escapeHtml(t.primary_domain)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue); text-decoration:none;"><bdi dir="ltr">${escapeHtml(t.primary_domain)}</bdi></a></td>
           <td>${getBadgeHtml(t.status || "ACTIVE")}</td>
-          <td>${proj.current_stage || "ONBOARDING"}</td>
+          <td>${escapeHtml(proj.current_stage || "ONBOARDING")}</td>
           <td>${formatDate(t.created_at)}</td>
           <td>
-            ${isCur 
-              ? `<span class="badge-status active">پروژه فعال</span>`
-              : `<button class="btn btn-secondary btn-sm" onclick="setActiveProject('${t.slug}')">انتخاب به عنوان پروژه فعال</button>`
+            ${isCur
+              ? `<span class="badge-status active">${escapeHtml(_tx("Active Project", "پروژه فعال"))}</span>`
+              : `<button class="btn btn-secondary btn-sm" onclick="setActiveProject('${escapeHtml(t.slug)}')">${escapeHtml(_tx("Set Active", "انتخاب به عنوان پروژه فعال"))}</button>`
             }
           </td>
         </tr>
@@ -686,11 +906,7 @@ async function loadProjects() {
 }
 
 window.setActiveProject = function(slug) {
-  State.activeTenant = slug;
-  localStorage.setItem("serptect_active_tenant", slug);
-  document.getElementById("tenantSelect").value = slug;
-  showToast(`پروژه فعال به '${slug}' تغییر یافت.`);
-  loadProjects();
+  activateTenant(slug, { reloadView: true, notify: true });
 };
 
 async function submitNewProject() {
@@ -700,7 +916,7 @@ async function submitNewProject() {
   const name = document.getElementById("npName").value.trim();
 
   if (!slug || !brand || !domain) {
-    showToast("لطفاً شناسه، نام برند و دامنه را تکمیل کنید.", "error");
+    showToast(_tx("Please fill in project slug, brand name, and primary domain.", "لطفاً شناسه، نام برند و دامنه را تکمیل کنید."), "error");
     return;
   }
 
@@ -712,22 +928,23 @@ async function submitNewProject() {
     });
     const data = await res.json();
     if (res.ok) {
-      showToast("پروژه جدید با موفقیت ثبت و راه‌اندازی شد.");
+      showToast(_tx("Project created and initialized successfully.", "پروژه جدید با موفقیت ثبت و راه‌اندازی شد."));
       closeModal("newProjectModal");
       await fetchTenants();
       setActiveProject(slug);
     } else {
-      showToast(data.detail || "خطا در ثبت پروژه.", "error");
+      showToast(data.detail || _tx("Failed to create project.", "خطا در ثبت پروژه."), "error");
     }
   } catch (err) {
-    showToast("خطای شبکه در ثبت پروژه.", "error");
+    showToast(_tx("Network error while creating project.", "خطای شبکه در ثبت پروژه."), "error");
   }
 }
 
 // 3. SEO OVERVIEW LOADER
 async function loadSEOOverview() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/overview`);
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/overview`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
@@ -737,22 +954,22 @@ async function loadSEOOverview() {
     const grid = document.getElementById("seoOverviewMetrics");
     grid.innerHTML = `
       <div class="stat-card">
-        <div class="stat-label">کل کلمات کلیدی متصل به صفحات</div>
+        <div class="stat-label">${escapeHtml(_tx("Mapped Keywords", "کل کلمات کلیدی متصل به صفحات"))}</div>
         <div class="stat-value">${formatNumber(m.total_keyword_mappings?.value)}</div>
         <div>${getProvenanceHtml(m.total_keyword_mappings?.provenance)}</div>
       </div>
       <div class="stat-card amber">
-        <div class="stat-label">هشدار تداخل و کنیبالیزیشن</div>
+        <div class="stat-label">${escapeHtml(_tx("Cannibalization Warnings", "هشدار تداخل و کنیبالیزیشن"))}</div>
         <div class="stat-value">${formatNumber(m.cannibalization_warnings?.value)}</div>
         <div>${getProvenanceHtml(m.cannibalization_warnings?.provenance)}</div>
       </div>
       <div class="stat-card cyan">
-        <div class="stat-label">یافته‌های خزش فنی (Findings)</div>
+        <div class="stat-label">${escapeHtml(_tx("Technical Findings", "یافته‌های خزش فنی (Findings)"))}</div>
         <div class="stat-value">${formatNumber(m.technical_findings_count?.value)}</div>
         <div>${getProvenanceHtml(m.technical_findings_count?.provenance)}</div>
       </div>
       <div class="stat-card emerald">
-        <div class="stat-label">بک‌لاگ محتوا و تولید</div>
+        <div class="stat-label">${escapeHtml(_tx("Content Backlog", "بک‌لاگ محتوا و تولید"))}</div>
         <div class="stat-value">${formatNumber(m.content_backlog_count?.value)}</div>
         <div>${getProvenanceHtml(m.content_backlog_count?.provenance)}</div>
       </div>
@@ -762,14 +979,14 @@ async function loadSEOOverview() {
     const tasksContainer = document.getElementById("seoOverviewCriticalTasks");
     const tasks = data.critical_tasks || [];
     if (tasks.length === 0) {
-      tasksContainer.innerHTML = `<p style="color:var(--text-muted); font-size:0.85rem;">هیچ اقدام بحرانی بدون انجام یافت نشد.</p>`;
+      tasksContainer.innerHTML = `<p style="color:var(--text-muted); font-size:0.85rem;">${escapeHtml(_tx("No pending critical tasks.", "هیچ اقدام بحرانی بدون انجام یافت نشد."))}</p>`;
     } else {
       tasksContainer.innerHTML = tasks.map(t => `
         <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.85rem;">
           <div>
-            <strong style="color:#fff;">${t.title}</strong>
+            <strong>${escapeHtml(t.title)}</strong>
             <div style="font-size:0.75rem; color:var(--text-dim); margin-top:2px;">
-              امتیاز ICE: <span style="color:#60a5fa; font-weight:700;">${t.ice_score}</span> | مهلت: ${t.due_date || "تعیین نشده"}
+              ${escapeHtml(_tx("ICE Score:", "امتیاز ICE:"))} <span style="color:#60a5fa; font-weight:700;">${formatNumber(t.ice_score)}</span> | ${escapeHtml(_tx("Due:", "مهلت:"))} ${escapeHtml(t.due_date || _tx("Unset", "تعیین نشده"))}
             </div>
           </div>
           <div>${getBadgeHtml(t.status)}</div>
@@ -781,14 +998,14 @@ async function loadSEOOverview() {
     const anomContainer = document.getElementById("seoOverviewAnomalies");
     const anoms = data.recent_anomalies || [];
     if (anoms.length === 0) {
-      anomContainer.innerHTML = `<p style="color:var(--text-muted); font-size:0.85rem;">ناهنجاری افت ترافیک یا رتبه‌ای یافت نشد.</p>`;
+      anomContainer.innerHTML = `<p style="color:var(--text-muted); font-size:0.85rem;">${escapeHtml(_tx("No traffic or ranking anomalies detected.", "ناهنجاری افت ترافیک یا رتبه‌ای یافت نشد."))}</p>`;
     } else {
       anomContainer.innerHTML = anoms.map(a => `
         <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.85rem;">
           <div>
-            <strong style="color:#fff;">${a.anomaly_type}</strong>
+            <strong>${escapeHtml(a.anomaly_type)}</strong>
             <div style="font-size:0.75rem; color:var(--text-dim); margin-top:2px;">
-              ${a.metric_name}: مقدار فعلی ${a.actual_value} (انتظاری: ${a.expected_value})
+              ${escapeHtml(a.metric_name)}: ${escapeHtml(_tx("actual {act} (expected {exp})", "مقدار فعلی {act} (انتظاری: {exp})", { act: a.actual_value, exp: a.expected_value }))}
             </div>
           </div>
           <div>${getBadgeHtml(a.severity)}</div>
@@ -800,25 +1017,25 @@ async function loadSEOOverview() {
     const snapContainer = document.getElementById("seoOverviewSnapshots");
     const snaps = data.performance_snapshots || [];
     if (snaps.length === 0) {
-      snapContainer.innerHTML = `<p style="color:var(--text-muted); font-size:0.85rem;">گزارش عملکرد ماهانه ثبت نشده است.</p>`;
+      snapContainer.innerHTML = `<p style="color:var(--text-muted); font-size:0.85rem;">${escapeHtml(_tx("No monthly performance snapshots recorded.", "گزارش عملکرد ماهانه ثبت نشده است."))}</p>`;
     } else {
       snapContainer.innerHTML = `
         <div class="table-responsive">
           <table class="data-table">
             <thead>
               <tr>
-                <th>ماه</th>
-                <th>کل کلیک‌ها</th>
-                <th>کل نمایش‌ها (Impressions)</th>
-                <th>میانگین CTR</th>
-                <th>میانگین رتبه (Average Position)</th>
-                <th>کلمات صفحه اول (Top 10)</th>
+                <th>${escapeHtml(_tx("Month", "ماه"))}</th>
+                <th>${escapeHtml(_tx("Total Clicks", "کل کلیک‌ها"))}</th>
+                <th>${escapeHtml(_tx("Total Impressions", "کل نمایش‌ها (Impressions)"))}</th>
+                <th>${escapeHtml(_tx("Avg. CTR", "میانگین CTR"))}</th>
+                <th>${escapeHtml(_tx("Avg. Position", "میانگین رتبه"))}</th>
+                <th>${escapeHtml(_tx("Top 10 Queries", "کلمات صفحه اول (Top 10)"))}</th>
               </tr>
             </thead>
             <tbody>
               ${snaps.map(s => `
                 <tr>
-                  <td><strong>${s.year_month}</strong></td>
+                  <td><strong>${escapeHtml(s.year_month)}</strong></td>
                   <td>${formatNumber(s.total_clicks)}</td>
                   <td>${formatNumber(s.total_impressions)}</td>
                   <td>${(s.avg_ctr * 100).toFixed(2)}%</td>
@@ -838,19 +1055,14 @@ async function loadSEOOverview() {
 }
 
 // 4. KEYWORD RESEARCH LOADER (Page-Centric & Dual-Bank Architecture)
-State.pagesCache = {};
-State.activePageTypeFilter = "ALL";
-State.currentInspectedPageId = null;
-
 async function loadKeywords() {
+  if (!State.activeTenant) return;
   loadKeywordBank();
   loadKeywordClusters();
   loadPageCentricMappings();
   loadPageOpportunities();
   loadSelectedServices();
 }
-
-State.activeBankSection = "ALL";
 
 function switchBankSection(sec) {
   State.activeBankSection = sec || "ALL";
@@ -864,14 +1076,15 @@ function switchBankSection(sec) {
 
 function getClientPriorityBadge(prioCode, prioFa) {
   const code = (prioCode || "").toUpperCase();
-  if (code === "P1") return `<span class="badge-status warning">اولویت ۱</span>`;
-  if (code === "P2") return `<span class="badge-status optimize">اولویت ۲</span>`;
-  if (code === "P3") return `<span class="badge-status" style="background:var(--accent-purple-soft); color:var(--accent-purple);">اولویت ۳</span>`;
+  if (code === "P1") return `<span class="badge-status warning">${escapeHtml(_tx("P1", "اولویت ۱"))}</span>`;
+  if (code === "P2") return `<span class="badge-status optimize">${escapeHtml(_tx("P2", "اولویت ۲"))}</span>`;
+  if (code === "P3") return `<span class="badge-status" style="background:var(--accent-purple-soft); color:var(--accent-purple);">${escapeHtml(_tx("P3", "اولویت ۳"))}</span>`;
   if (code === "BLOG" || code === "CLEANUP") return "";
-  return `<span class="badge-status">سایر</span>`;
+  return `<span class="badge-status">${escapeHtml(_tx("Other", "سایر"))}</span>`;
 }
 
 async function loadKeywordBank() {
+  if (!State.activeTenant) return;
   try {
     const q = document.getElementById("kwSearchInput") ? document.getElementById("kwSearchInput").value.trim() : "";
     const intent = document.getElementById("kwIntentFilter") ? document.getElementById("kwIntentFilter").value : "";
@@ -881,7 +1094,7 @@ async function loadKeywordBank() {
     const prio = document.getElementById("kwPriorityFilter") ? document.getElementById("kwPriorityFilter").value : "ALL";
     const sec = State.activeBankSection || "ALL";
 
-    let url = `/api/v1/projects/${State.activeTenant}/keywords/bank?min_volume=${minVol}&limit=500`;
+    let url = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/bank?min_volume=${minVol}&limit=500`;
     if (intent) url += `&intent=${intent}`;
     if (alloc && alloc !== "ALL") url += `&allocation_status=${alloc}`;
     if (ptype && ptype !== "ALL") url += `&page_type=${ptype}`;
@@ -897,7 +1110,7 @@ async function loadKeywordBank() {
 
     if (!data || data.status !== "SUCCESS") {
       const tb = document.getElementById("kwBankTableBody");
-      if (tb) tb.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:20px;">خطا در دریافت اطلاعات بانک کلمات.</td></tr>`;
+      if (tb) tb.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:20px;">${escapeHtml(_tx("Failed to load keyword bank.", "خطا در دریافت اطلاعات بانک کلمات."))}</td></tr>`;
       return;
     }
 
@@ -912,7 +1125,15 @@ async function loadKeywordBank() {
 
     const countEl = document.getElementById("kwBankCount");
     if (countEl) {
-      countEl.innerHTML = `<strong>${formatNumber(data.total_matching)}</strong> کلمه (${formatNumber(data.total_mapped)} تخصیص‌یافته | ${formatNumber(data.total_unmapped)} تخصیص‌نیافته)`;
+      countEl.innerHTML = _tx(
+        "<strong>{tot}</strong> keywords ({mapped} mapped | {unmapped} unmapped)",
+        "<strong>{tot}</strong> کلمه ({mapped} تخصیص‌یافته | {unmapped} تخصیص‌نیافته)",
+        {
+          tot: formatNumber(data.total_matching),
+          mapped: formatNumber(data.total_mapped),
+          unmapped: formatNumber(data.total_unmapped),
+        }
+      );
     }
 
     const tbody = document.getElementById("kwBankTableBody");
@@ -920,62 +1141,62 @@ async function loadKeywordBank() {
     const kws = data.keywords || [];
 
     if (kws.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:20px;">کلمه‌ای با این فیلترها یافت نشد.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:20px;">${escapeHtml(_tx("No keywords match the selected filters.", "کلمه‌ای با این فیلترها یافت نشد."))}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = kws.map(k => {
       const serpUrl = `https://www.google.com/search?q=${encodeURIComponent(k.keyword)}`;
       let roleHtml = "";
-      if (k.keyword_role === "PRIMARY") roleHtml = `<span class="badge-role primary">اصلی</span>`;
-      else if (k.keyword_role === "SECONDARY") roleHtml = `<span class="badge-role secondary">فرعی</span>`;
-      else if (k.keyword_role === "LONG_TAIL") roleHtml = `<span class="badge-role longtail">لانگ‌تیل</span>`;
+      if (k.keyword_role === "PRIMARY") roleHtml = `<span class="badge-role primary">${escapeHtml(_tx("Primary", "اصلی"))}</span>`;
+      else if (k.keyword_role === "SECONDARY") roleHtml = `<span class="badge-role secondary">${escapeHtml(_tx("Secondary", "فرعی"))}</span>`;
+      else if (k.keyword_role === "LONG_TAIL") roleHtml = `<span class="badge-role longtail">${escapeHtml(_tx("Long-Tail", "لانگ‌تیل"))}</span>`;
 
       const prioHtml = k.allocation_status === "MAPPED" ? getClientPriorityBadge(k.client_priority, k.client_priority_fa) : "";
 
       let allocHtml = "";
       if (k.allocation_status === "MAPPED" && k.target_page_id) {
-        let typeBadge = `<span class="badge-page-type landing">تعمیرات</span>`;
+        let typeBadge = `<span class="badge-page-type landing">${escapeHtml(_tx("Service", "خدمات"))}</span>`;
         if (k.site_section === "BRANDS") {
-          typeBadge = `<span class="badge-page-type brand">برند</span>`;
+          typeBadge = `<span class="badge-page-type brand">${escapeHtml(_tx("Brand", "برند"))}</span>`;
         } else if (k.site_section === "BLOG") {
-          typeBadge = `<span class="badge-page-type blog">مقاله</span>`;
+          typeBadge = `<span class="badge-page-type blog">${escapeHtml(_tx("Article", "مقاله"))}</span>`;
         }
         allocHtml = `
           <div style="display:flex; flex-direction:column; gap:4px;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               ${typeBadge}
               ${prioHtml}
-              <code style="font-size:0.75rem; font-weight:bold;">${k.target_page_id}</code>
+              <code style="font-size:0.75rem; font-weight:bold;">${escapeHtml(k.target_page_id)}</code>
             </div>
-            <button class="btn btn-primary btn-xs" onclick="navigateToTargetPage('${k.target_page_id}', '${k.site_section || 'REPAIRS'}')" style="align-self:flex-start; margin-top:2px;">
-              مشاهده صفحه هدف ↗
+            <button class="btn btn-primary btn-xs" onclick="navigateToTargetPage('${escapeHtml(k.target_page_id)}', '${escapeHtml(k.site_section || "REPAIRS")}')" style="align-self:flex-start; margin-top:2px;">
+              ${escapeHtml(_tx("View Target Page ↗", "مشاهده صفحه هدف ↗"))}
             </button>
           </div>
         `;
       } else {
-        const reasonTip = (k.decision_reason || "تخصیص‌نیافته").replace(/"/g, '&quot;');
-        allocHtml = `<span class="badge-status blocked" title="${reasonTip}">تخصیص‌نیافته</span>`;
+        const reasonTip = escapeHtml(k.decision_reason || _tx("Unmapped", "تخصیص‌نیافته"));
+        allocHtml = `<span class="badge-status blocked" title="${reasonTip}">${escapeHtml(_tx("Unmapped", "تخصیص‌نیافته"))}</span>`;
       }
 
       const clicks = k.gsc_clicks || 0;
       const impr = k.gsc_impressions || 0;
       const gscHtml = (clicks > 0 || impr > 0)
-        ? `<div style="font-size:0.8rem;"><strong>${formatNumber(clicks)}</strong> کلیک <span style="color:var(--text-muted);">/ ${formatNumber(impr)} ایمپرشن</span></div>`
-        : `<span style="color:var(--text-muted); font-size:0.75rem;">بدون ورودی GSC</span>`;
+        ? `<div style="font-size:0.8rem;"><strong>${formatNumber(clicks)}</strong> ${escapeHtml(_tx("clicks", "کلیک"))} <span style="color:var(--text-muted);">/ ${formatNumber(impr)} ${escapeHtml(_tx("impr.", "ایمپرشن"))}</span></div>`
+        : `<span style="color:var(--text-muted); font-size:0.75rem;">${escapeHtml(_tx("No GSC traffic", "بدون ورودی GSC"))}</span>`;
 
       return `
         <tr>
           <td>
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <strong>${k.keyword}</strong>
+              <strong>${escapeHtml(k.keyword)}</strong>
               ${roleHtml}
-              <a href="${serpUrl}" target="_blank" rel="noopener noreferrer" title="جستجو در گوگل" class="link-external" style="text-decoration:none; font-size:0.75rem;">SERP ↗</a>
+              <a href="${serpUrl}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(_tx("Search Google", "جستجو در گوگل"))}" class="link-external" style="text-decoration:none; font-size:0.75rem;">SERP ↗</a>
             </div>
           </td>
           <td><strong style="color:#60a5fa;">${formatNumber(k.search_volume)}</strong></td>
-          <td><span class="badge-intent">${k.intent}</span></td>
-          <td><span style="font-size:0.78rem;">${k.target_cluster || "-"}</span></td>
+          <td><span class="badge-intent">${escapeHtml(k.intent)}</span></td>
+          <td><span style="font-size:0.78rem;">${escapeHtml(k.target_cluster || "-")}</span></td>
           <td>${allocHtml}</td>
           <td>${gscHtml}</td>
           <td>${getProvenanceHtml(k.data_provenance)}</td>
@@ -988,34 +1209,35 @@ async function loadKeywordBank() {
 }
 
 async function loadKeywordClusters() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/keywords/clusters`);
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/clusters`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const countEl = document.getElementById("clustersCount");
-    if (countEl) countEl.textContent = data.total_clusters;
+    if (countEl) countEl.textContent = formatNumber(data.total_clusters || 0);
     const tbody = document.getElementById("kwClustersTableBody");
     if (!tbody) return;
     const clusters = data.clusters || [];
 
     if (clusters.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted);">خوشه‌ای برای این پروژه یافت نشد.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted);">${escapeHtml(_tx("No keyword clusters found for this project.", "خوشه‌ای برای این پروژه یافت نشد."))}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = clusters.map(c => {
       const targetUrlHtml = c.primary_target_url
-        ? `<a href="${c.primary_target_url}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.8rem; word-break:break-all;">${c.primary_target_url} ↗</a>`
-        : `<span style="color:var(--text-muted); font-size:0.75rem;">در حال تخصیص</span>`;
+        ? `<a href="${escapeHtml(c.primary_target_url)}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.8rem; word-break:break-all;">${escapeHtml(c.primary_target_url)} ↗</a>`
+        : `<span style="color:var(--text-muted); font-size:0.75rem;">${escapeHtml(_tx("Pending assignment", "در حال تخصیص"))}</span>`;
 
       return `
         <tr>
-          <td><code>${c.cluster_id || "-"}</code></td>
-          <td><strong>${c.cluster_name || "-"}</strong></td>
-          <td><strong>${c.cluster_id}</strong></td>
-          <td><span class="badge-intent">${c.primary_intent || "TRANSACTIONAL"}</span></td>
-          <td><strong style="color:#60a5fa;">${formatNumber(c.keyword_count || 1)}</strong> کلمه</td>
+          <td><code>${escapeHtml(c.cluster_id || "-")}</code></td>
+          <td><strong>${escapeHtml(c.cluster_name || "-")}</strong></td>
+          <td><strong>${escapeHtml(c.cluster_id)}</strong></td>
+          <td><span class="badge-intent">${escapeHtml(c.primary_intent || "TRANSACTIONAL")}</span></td>
+          <td><strong style="color:#60a5fa;">${formatNumber(c.keyword_count || 1)}</strong> ${escapeHtml(_tx("kws", "کلمه"))}</td>
           <td><strong style="color:#10b981;">${formatNumber(c.total_volume || 0)}</strong></td>
           <td>${targetUrlHtml}</td>
           <td>${getBadgeHtml(c.status || "PENDING_REVIEW")}</td>
@@ -1085,10 +1307,10 @@ function toggleAltsRow(pageId, event) {
     const count = btn.dataset.count || "";
     if (isHidden) {
       btn.classList.add("expanded");
-      btn.innerHTML = `⌃ بستن کلمات فرعی`;
+      btn.innerHTML = _tx("⌃ Collapse secondary", "⌃ بستن کلمات فرعی");
     } else {
       btn.classList.remove("expanded");
-      btn.innerHTML = `⌄ +${count} کلمه جایگزین`;
+      btn.innerHTML = _tx("⌄ +{count} secondary", "⌄ +{count} کلمه جایگزین", { count: formatNumber(count) });
     }
   }
 }
@@ -1106,21 +1328,24 @@ function toggleAllAlternatives() {
     const count = btn.dataset.count || "";
     if (isExp) {
       btn.classList.add("expanded");
-      btn.innerHTML = `⌃ بستن کلمات فرعی`;
+      btn.innerHTML = _tx("⌃ Collapse secondary", "⌃ بستن کلمات فرعی");
     } else {
       btn.classList.remove("expanded");
-      btn.innerHTML = `⌄ +${count} کلمه جایگزین`;
+      btn.innerHTML = _tx("⌄ +{count} secondary", "⌄ +{count} کلمه جایگزین", { count: formatNumber(count) });
     }
   });
 
   const mainBtn = document.getElementById("btnToggleExpandAll");
   if (mainBtn) {
-    mainBtn.innerHTML = isExp ? "بستن همه کلمات فرعی ⤊" : "باز کردن همه کلمات فرعی ⤓";
+    mainBtn.innerHTML = isExp
+      ? _tx("Collapse All Secondary Keywords ⤊", "بستن همه کلمات فرعی ⤊")
+      : _tx("Expand All Secondary Keywords ⤓", "باز کردن همه کلمات فرعی ⤓");
   }
 }
 
-// 4.3.3 PAGE-CENTRIC MAPPING LOADER (3-Section Site Architecture: Repairs / Brands / Blog)
+// 4.3.3 PAGE-CENTRIC MAPPING LOADER (3-Section Site Architecture: Services / Brands / Blog)
 async function loadPageCentricMappings(autoInspectPageId = null) {
+  if (!State.activeTenant) return;
   try {
     const q = document.getElementById("pageSearchInput") ? document.getElementById("pageSearchInput").value.trim() : "";
     const action = document.getElementById("pageActionFilter") ? document.getElementById("pageActionFilter").value : "ALL";
@@ -1131,13 +1356,13 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
     // Sync Excel download links to active tenant
     const setDlHref = (id, fn) => {
       const el = document.getElementById(id);
-      if (el) el.href = `/api/v1/projects/${State.activeTenant}/reports/download?filename=${encodeURIComponent(fn)}`;
+      if (el) el.href = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports/download?filename=${encodeURIComponent(fn)}`;
     };
     setDlHref("btnDlMasterMapXlsx", `${State.activeTenant}_keyword_targeting_master_map.xlsx`);
     setDlHref("btnDlBrandsXlsx", `${State.activeTenant}_brand_priority_keyword_research.xlsx`);
     setDlHref("btnDlBlogAuditXlsx", `${State.activeTenant}_blog_targeting_and_audit.xlsx`);
 
-    let url = `/api/v1/projects/${State.activeTenant}/keywords/pages?limit=500`;
+    let url = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/pages?limit=500`;
     if (ptype && ptype !== "ALL") url += `&page_type=${encodeURIComponent(ptype)}`;
     if (prio && prio !== "ALL") url += `&client_priority=${encodeURIComponent(prio)}`;
     if (action && action !== "ALL") url += `&action=${encodeURIComponent(action)}`;
@@ -1152,11 +1377,11 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
 
     if (!data || data.status !== "SUCCESS") {
       const tb = document.getElementById("pageTableBody");
-      if (tb) tb.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:20px;">خطا در دریافت اطلاعات تارگتینگ. لطفاً مجدداً تلاش کنید.</td></tr>`;
+      if (tb) tb.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:20px;">${escapeHtml(_tx("Failed to load targeting data. Please try again.", "خطا در دریافت اطلاعات تارگتینگ. لطفاً مجدداً تلاش کنید."))}</td></tr>`;
       return;
     }
 
-    // Populate Pillar Filter Dropdown once if needed
+    // Populate Pillar Filter Dropdown once per project if needed
     const pillarSelect = document.getElementById("pagePillarFilter");
     if (pillarSelect && pillarSelect.options.length <= 1 && data.summary && data.summary.pillars) {
       const currentVal = pillarSelect.value;
@@ -1172,7 +1397,7 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
     // Update Counters for all 3 sections
     if (data.summary) {
       const s = data.summary;
-      const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val || 0; };
+      const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = formatNumber(val || 0); };
       setTxt("countModeRepairs", s.repairs_total);
       setTxt("countModeBrands", s.brands_total);
       setTxt("countModeBlog", s.blog_articles);
@@ -1200,7 +1425,13 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
     }
 
     const countEl = document.getElementById("pageCount");
-    if (countEl) countEl.innerHTML = `<strong>${formatNumber(data.total_matching)}</strong> صفحه هدف مطابقت دارد`;
+    if (countEl) {
+      countEl.innerHTML = _tx(
+        "<strong>{count}</strong> target pages matched",
+        "<strong>{count}</strong> صفحه هدف مطابقت دارد",
+        { count: formatNumber(data.total_matching) }
+      );
+    }
 
     const tbody = document.getElementById("pageTableBody");
     if (!tbody) return;
@@ -1209,14 +1440,12 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
     pages.forEach(p => { State.pagesCache[p.page_id] = p; });
 
     if (pages.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:30px;">هیچ صفحه‌ای با این فیلترها یافت نشد.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:30px;">${escapeHtml(_tx("No target pages match the selected filters.", "هیچ صفحه‌ای با این فیلترها یافت نشد."))}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = pages.map((p, idx) => {
       const isBlog = p.site_section === "BLOG" || p.page_type_group === "BLOG_ARTICLE";
-      const isBrand = p.site_section === "BRANDS";
-      const icon = "";
 
       const act = p.page_action || p.status || "OPTIMIZE";
       let actBadge = "";
@@ -1225,40 +1454,40 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
       else if (act === "301 REDIRECT") actBadge = `<span class="badge-status redirect">301 REDIRECT</span>`;
       else if (act.includes("REWRITE")) actBadge = `<span class="badge-status rewrite">REWRITE</span>`;
       else if (act.includes("REMOVE") || act.includes("410")) actBadge = `<span class="badge-status remove">REMOVE / 410</span>`;
-      else actBadge = `<span class="badge-status">${act}</span>`;
+      else actBadge = `<span class="badge-status">${escapeHtml(act)}</span>`;
 
       const prioBadge = !isBlog ? getClientPriorityBadge(p.client_priority, p.client_priority_fa) : "";
       const childrenBadge = (p.child_pages_count && p.child_pages_count > 0)
-        ? `<span class="badge-status active">${p.child_pages_count} زیرمجموعه</span>`
+        ? `<span class="badge-status active">${escapeHtml(_tx("{count} child pages", "{count} زیرمجموعه", { count: formatNumber(p.child_pages_count) }))}</span>`
         : "";
 
       const rawBadgeUrl = p.target_url_badge || p.target_url || p.proposed_url || p.existing_url || "";
       let urlBadgeType = "existing";
       let cleanUrl = rawBadgeUrl;
-      let badgeLabel = "موجود";
+      let badgeLabel = _tx("Existing", "موجود");
 
       if (rawBadgeUrl.includes("[Existing/Reposition]")) {
         urlBadgeType = "existing";
-        badgeLabel = "زنده (انتقال ۳۰۱)";
+        badgeLabel = _tx("Live (301 Move)", "زنده (انتقال ۳۰۱)");
         cleanUrl = rawBadgeUrl.replace("[Existing/Reposition]", "").trim();
       } else if (rawBadgeUrl.includes("[Existing]")) {
         urlBadgeType = "existing";
-        badgeLabel = "موجود";
+        badgeLabel = _tx("Existing", "موجود");
         cleanUrl = rawBadgeUrl.replace("[Existing]", "").trim();
       } else if (rawBadgeUrl.includes("[New]") || rawBadgeUrl.includes("[Proposed]")) {
         urlBadgeType = "proposed";
-        badgeLabel = "جدید";
+        badgeLabel = _tx("New", "جدید");
         cleanUrl = rawBadgeUrl.replace("[New]", "").replace("[Proposed]", "").trim();
       } else if (rawBadgeUrl.includes("[301 -> ]") || rawBadgeUrl.includes("[Redirect to]")) {
         urlBadgeType = "redirect";
-        badgeLabel = "ریدایرکت ۳۰۱";
+        badgeLabel = _tx("301 Redirect", "ریدایرکت ۳۰۱");
         cleanUrl = rawBadgeUrl.replace("[301 -> ]", "").replace("[Redirect to]", "").trim();
       }
 
       const urlHtml = cleanUrl && cleanUrl !== "NONE"
         ? `<div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-             <span class="url-badge ${urlBadgeType}">${badgeLabel}</span>
-             <a href="${cleanUrl}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.78rem; word-break:break-all;">${cleanUrl} ↗</a>
+             <span class="url-badge ${urlBadgeType}">${escapeHtml(badgeLabel)}</span>
+             <a href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.78rem; word-break:break-all;"><bdi dir="ltr">${escapeHtml(cleanUrl)}</bdi> ↗</a>
            </div>`
         : `<span style="color:var(--text-muted); font-size:0.75rem;">-</span>`;
 
@@ -1267,26 +1496,26 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
       const hasAlts = alts.length > 0;
 
       const altsBtnHtml = hasAlts
-        ? `<button id="btnToggleAlts-${p.page_id}" class="btn-toggle-alts" data-count="${alts.length}" onclick="toggleAltsRow('${p.page_id}', event)">
-             ⌄ +${alts.length} کلمه جایگزین
+        ? `<button id="btnToggleAlts-${escapeHtml(p.page_id)}" class="btn-toggle-alts" data-count="${alts.length}" onclick="toggleAltsRow('${escapeHtml(p.page_id)}', event)">
+             ${escapeHtml(_tx("⌄ +{count} secondary", "⌄ +{count} کلمه جایگزین", { count: formatNumber(alts.length) }))}
            </button>`
         : "";
 
       const seoTitlePreview = p.seo_title
-        ? `<div style="font-size:0.72rem; color:var(--text-muted); margin-top:3px;">تایتل: ${p.seo_title}</div>`
+        ? `<div style="font-size:0.72rem; color:var(--text-muted); margin-top:3px;">${escapeHtml(_tx("Title:", "تایتل:"))} ${escapeHtml(p.seo_title)}</div>`
         : "";
 
       const mainRowHtml = `
-        <tr id="pageRow-${p.page_id}" class="target-page-row">
+        <tr id="pageRow-${escapeHtml(p.page_id)}" class="target-page-row">
           <td>
             <div style="display:flex; flex-direction:column; align-items:center; gap:2px;">
-              <span style="font-weight:700; font-size:0.85rem; color:var(--text-muted);">${idx + 1}</span>
-              <code style="font-weight:bold; color:var(--accent-primary); font-size:0.72rem;">${p.page_id}</code>
+              <span style="font-weight:700; font-size:0.85rem; color:var(--text-muted);">${formatNumber(idx + 1)}</span>
+              <code style="font-weight:bold; color:var(--accent-primary); font-size:0.72rem;">${escapeHtml(p.page_id)}</code>
             </div>
           </td>
           <td>
             <div style="font-weight:600; color:var(--text-primary); font-size:0.88rem; line-height:1.45; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <span>${icon} ${p.page_name}</span>
+              <span>${escapeHtml(p.page_name)}</span>
               ${prioBadge}
               ${childrenBadge}
             </div>
@@ -1297,16 +1526,16 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
           <td><strong style="color:#60a5fa; font-size:0.85rem;">${formatNumber(p.total_search_volume || 0)}</strong></td>
           <td><span style="font-size:0.82rem; font-weight:600;">${p.total_gsc_clicks > 0 ? formatNumber(p.total_gsc_clicks) : "-"}</span></td>
           <td><span style="font-size:0.82rem; color:var(--text-muted);">${p.google_rank || "-"}</span></td>
-          <td><span class="badge-intent" style="font-size:0.7rem;">${p.search_intent || "COMMERCIAL"}</span></td>
-          <td><span style="font-size:0.78rem; color:var(--text-muted);">${p.pillar || "-"}</span></td>
+          <td><span class="badge-intent" style="font-size:0.7rem;">${escapeHtml(p.search_intent || "COMMERCIAL")}</span></td>
+          <td><span style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(p.pillar || "-")}</span></td>
           <td>
-            <div style="font-weight:600; font-size:0.82rem;">${p.primary_keyword}</div>
+            <div style="font-weight:600; font-size:0.82rem;">${escapeHtml(p.primary_keyword)}</div>
             <a href="https://www.google.com/search?q=${encodeURIComponent(p.primary_keyword)}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.72rem; text-decoration:none;">SERP ↗</a>
           </td>
           <td>${urlHtml}</td>
           <td>
-            <button class="btn btn-primary btn-xs" onclick="inspectTargetPage('${p.page_id}')" title="مشاهده شناسنامه ۲۱ گانه معماری و تحلیل سئو">
-              شناسنامه
+            <button class="btn btn-primary btn-xs" onclick="inspectTargetPage('${escapeHtml(p.page_id)}')" title="${escapeHtml(_tx("View 21-field architecture specification", "مشاهده شناسنامه ۲۱ گانه معماری و تحلیل سئو"))}">
+              ${escapeHtml(_tx("Spec", "شناسنامه"))}
             </button>
           </td>
         </tr>
@@ -1320,39 +1549,39 @@ async function loadPageCentricMappings(autoInspectPageId = null) {
           return `
             <tr>
               <td>
-                <span style="color:#38bdf8; font-weight:600; margin-left:4px;">↳</span>
-                <strong style="color:var(--text-primary);">${alt.keyword}</strong>
-                <a href="${altSerp}" target="_blank" rel="noopener noreferrer" class="link-external" style="margin-right:6px; font-size:0.72rem; text-decoration:none;">SERP ↗</a>
+                <span style="color:#38bdf8; font-weight:600; margin-inline-end:4px;">↳</span>
+                <strong style="color:var(--text-primary);">${escapeHtml(alt.keyword)}</strong>
+                <a href="${altSerp}" target="_blank" rel="noopener noreferrer" class="link-external" style="margin-inline-start:6px; font-size:0.72rem; text-decoration:none;">SERP ↗</a>
               </td>
-              <td><span class="badge-role ${alt.role === 'SECONDARY' ? 'secondary' : 'longtail'}">${alt.role || 'Secondary'}</span></td>
+              <td><span class="badge-role ${alt.role === 'SECONDARY' ? 'secondary' : 'longtail'}">${escapeHtml(alt.role || 'Secondary')}</span></td>
               <td><strong style="color:#60a5fa;">${formatNumber(alt.search_volume || 0)}</strong></td>
               <td>${alt.gsc_clicks > 0 ? formatNumber(alt.gsc_clicks) : "-"}</td>
               <td>${alt.gsc_position || alt.google_rank || "-"}</td>
-              <td><span class="badge-intent" style="font-size:0.68rem;">${alt.search_intent || p.search_intent}</span></td>
-              <td style="color:var(--text-muted); font-size:0.75rem;">${alt.decision_reason || "هم‌قصد محلی"}</td>
+              <td><span class="badge-intent" style="font-size:0.68rem;">${escapeHtml(alt.search_intent || p.search_intent)}</span></td>
+              <td style="color:var(--text-muted); font-size:0.75rem;">${escapeHtml(alt.decision_reason || _tx("Same intent", "هم‌قصد"))}</td>
             </tr>
           `;
         }).join("");
 
         subRowHtml = `
-          <tr id="altsRow-${p.page_id}" class="alts-expand-row" style="display:none;">
+          <tr id="altsRow-${escapeHtml(p.page_id)}" class="alts-expand-row" style="display:none;">
             <td colspan="11">
               <div class="alts-container">
                 <div style="font-weight:700; font-size:0.78rem; color:#93c5fd; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
-                  <span>کلمات کلیدی جایگزین و هم‌قصد اختصاص‌یافته به:</span>
-                  <span style="color:#fff;">${p.page_name}</span>
-                  <span style="font-size:0.72rem; color:var(--text-muted);">(${alts.length} کلمه)</span>
+                  <span>${escapeHtml(_tx("Secondary & same-intent keywords assigned to:", "کلمات کلیدی جایگزین و هم‌قصد اختصاص‌یافته به:"))}</span>
+                  <span style="color:var(--text-main);">${escapeHtml(p.page_name)}</span>
+                  <span style="font-size:0.72rem; color:var(--text-muted);">(${escapeHtml(_tx("{count} keywords", "{count} کلمه", { count: formatNumber(alts.length) }))})</span>
                 </div>
                 <table class="alts-table">
                   <thead>
                     <tr>
-                      <th>کلمه کلیدی جایگزین (Alternative Keyword)</th>
-                      <th style="width:100px;">وضعیت</th>
-                      <th style="width:80px;">حجم سرچ</th>
-                      <th style="width:75px;">کلیک GSC</th>
-                      <th style="width:70px;">رتبه گوگل</th>
-                      <th style="width:110px;">قصد کاربر</th>
-                      <th>علت تخصیص به این صفحه</th>
+                      <th>${escapeHtml(_tx("Secondary Keyword", "کلمه کلیدی جایگزین"))}</th>
+                      <th style="width:100px;">${escapeHtml(_tx("Role", "نقش"))}</th>
+                      <th style="width:80px;">${escapeHtml(_tx("Volume", "حجم سرچ"))}</th>
+                      <th style="width:75px;">${escapeHtml(_tx("GSC Clicks", "کلیک GSC"))}</th>
+                      <th style="width:70px;">${escapeHtml(_tx("Position", "رتبه گوگل"))}</th>
+                      <th style="width:110px;">${escapeHtml(_tx("Intent", "قصد کاربر"))}</th>
+                      <th>${escapeHtml(_tx("Assignment Reason", "علت تخصیص به این صفحه"))}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1440,7 +1669,7 @@ async function inspectTargetPage(pageId) {
   }
 
   if (!p) {
-    showToast(`اطلاعات صفحه ${pageId} یافت نشد.`, "error");
+    showToast(_tx("Page {id} not found.", "اطلاعات صفحه {id} یافت نشد.", { id: pageId }), "error");
     return;
   }
 
@@ -1452,7 +1681,7 @@ async function inspectTargetPage(pageId) {
   if (typeEl) {
     const isLand = p.page_type_group === "COMMERCIAL_LANDING";
     typeEl.className = `badge-page-type ${isLand ? "landing" : "blog"}`;
-    typeEl.textContent = isLand ? "لندینگ تجاری" : "مقاله بلاگ";
+    typeEl.textContent = isLand ? _tx("Commercial Landing", "لندینگ تجاری") : _tx("Blog Article", "مقاله بلاگ");
   }
 
   const actEl = document.getElementById("modalPageActionBadge");
@@ -1461,50 +1690,51 @@ async function inspectTargetPage(pageId) {
     actEl.textContent = p.page_action || "OPTIMIZE";
   }
 
-
-
   const proposedUrl = p.proposed_url && p.proposed_url !== "NONE" ? p.proposed_url : p.existing_url;
   const propUrlEl = document.getElementById("modalProposedUrlText");
   if (propUrlEl) {
     propUrlEl.innerHTML = proposedUrl 
-      ? `<a href="${proposedUrl}" target="_blank" rel="noopener noreferrer" class="link-external">${proposedUrl} ↗</a>` 
+      ? `<a href="${escapeHtml(proposedUrl)}" target="_blank" rel="noopener noreferrer" class="link-external"><bdi dir="ltr">${escapeHtml(proposedUrl)}</bdi> ↗</a>` 
       : "-";
   }
 
   // 1. Tab 1: Assigned Keywords Table
   const assigned = p.assigned_keywords || [];
-  if (document.getElementById("modalKwCount")) document.getElementById("modalKwCount").textContent = assigned.length;
+  if (document.getElementById("modalKwCount")) document.getElementById("modalKwCount").textContent = formatNumber(assigned.length);
   const kwTbody = document.getElementById("modalAssignedKwBody");
   if (kwTbody) {
     if (assigned.length === 0) {
-      kwTbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:16px;">هیچ کلمه‌ای به این صفحه اختصاص نیافته است.</td></tr>`;
+      kwTbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:16px;">${escapeHtml(_tx("No keywords assigned to this page.", "هیچ کلمه‌ای به این صفحه اختصاص نیافته است."))}</td></tr>`;
     } else {
       kwTbody.innerHTML = assigned.map(item => {
         let roleBadge = "";
-        if (item.role === "PRIMARY") roleBadge = `<span class="badge-role primary">کلمه اصلی</span>`;
-        else if (item.role === "SECONDARY") roleBadge = `<span class="badge-role secondary">فرعی</span>`;
-        else roleBadge = `<span class="badge-role longtail">لانگ‌تیل</span>`;
+        if (item.role === "PRIMARY") roleBadge = `<span class="badge-role primary">${escapeHtml(_tx("Primary", "کلمه اصلی"))}</span>`;
+        else if (item.role === "SECONDARY") roleBadge = `<span class="badge-role secondary">${escapeHtml(_tx("Secondary", "فرعی"))}</span>`;
+        else roleBadge = `<span class="badge-role longtail">${escapeHtml(_tx("Long-Tail", "لانگ‌تیل"))}</span>`;
 
         const serpLink = `https://www.google.com/search?q=${encodeURIComponent(item.keyword)}`;
         const gscStat = (item.gsc_clicks > 0 || item.gsc_impressions > 0)
-          ? `${formatNumber(item.gsc_clicks)} کلیک / رتبه ${item.gsc_position ? item.gsc_position.toFixed(1) : '-'}`
+          ? _tx("{clicks} clicks / pos {pos}", "{clicks} کلیک / رتبه {pos}", {
+              clicks: formatNumber(item.gsc_clicks),
+              pos: item.gsc_position ? item.gsc_position.toFixed(1) : "-",
+            })
           : `<span style="color:var(--text-muted); font-size:0.75rem;">-</span>`;
 
         return `
           <tr>
             <td>
-              <strong>${item.keyword}</strong>
-              <a href="${serpLink}" target="_blank" rel="noopener noreferrer" class="link-external" style="margin-right:4px; text-decoration:none; font-size:0.75rem;">SERP ↗</a>
+              <strong>${escapeHtml(item.keyword)}</strong>
+              <a href="${serpLink}" target="_blank" rel="noopener noreferrer" class="link-external" style="margin-inline-start:4px; text-decoration:none; font-size:0.75rem;">SERP ↗</a>
             </td>
             <td>${roleBadge}</td>
-            <td><span class="badge-intent">${item.search_intent || "TRANSACTIONAL"}</span></td>
+            <td><span class="badge-intent">${escapeHtml(item.search_intent || "TRANSACTIONAL")}</span></td>
             <td><strong style="color:#60a5fa;">${formatNumber(item.search_volume || 0)}</strong></td>
             <td>${gscStat}</td>
-            <td><span style="font-size:0.75rem; color:var(--text-muted);">${item.serp_evidence || "-"}</span></td>
-            <td><span style="font-size:0.78rem;">${item.decision_reason || "-"}</span></td>
+            <td><span style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(item.serp_evidence || "-")}</span></td>
+            <td><span style="font-size:0.78rem;">${escapeHtml(item.decision_reason || "-")}</span></td>
             <td>
-              <button class="btn btn-secondary btn-xs" onclick="navigateToKeywordInBank('${item.keyword}')" title="بررسی در بانک جامع کلمات">
-                بانک کلمات ↗
+              <button class="btn btn-secondary btn-xs" onclick="navigateToKeywordInBank('${escapeHtml(item.keyword)}')" title="${escapeHtml(_tx("Inspect in Keyword Bank", "بررسی در بانک جامع کلمات"))}">
+                ${escapeHtml(_tx("Keyword Bank ↗", "بانک کلمات ↗"))}
               </button>
             </td>
           </tr>
@@ -1517,32 +1747,32 @@ async function inspectTargetPage(pageId) {
   const grid = document.getElementById("inspect21GridContent");
   if (grid) {
     const fields = [
-      { num: 1, label: "Page ID (شناسه صفحه)", val: p.page_id },
-      { num: 2, label: "Page Name (نام صفحه)", val: p.page_name },
-      { num: 3, label: "Parent Page (صفحه والد)", val: p.parent_page ? `<a href="${p.parent_page}" target="_blank" rel="noopener noreferrer" class="link-external">${p.parent_page} ↗</a>` : "/" },
-      { num: 4, label: "Child Pages (صفحات فرزند)", val: p.child_pages || "-" },
-      { num: 5, label: "Level (سطح در معماری)", val: p.level || 1 },
-      { num: 6, label: "Primary Keyword (کلمه کلیدی اصلی)", val: `<strong>${p.primary_keyword}</strong>` },
-      { num: 7, label: "Secondary Keywords (کلمات فرعی)", val: Array.isArray(p.secondary_keywords) ? p.secondary_keywords.join("، ") : (p.secondary_keywords || "-") },
-      { num: 8, label: "Brand (نام برند)", val: p.brand || State.activeTenant },
-      { num: 9, label: "Location (موقعیت جغرافیایی)", val: p.location || "اصفهان" },
-      { num: 10, label: "Attributes (ویژگی‌ها و نوع لندینگ)", val: p.attributes || "SERVICE_LANDING" },
-      { num: 11, label: "Search Intent (قصد جستجو)", val: getBadgeHtml(p.search_intent) },
-      { num: 12, label: "Existing URL (آدرس فعلی سایت)", val: p.existing_url && p.existing_url !== "NONE" ? `<a href="${p.existing_url}" target="_blank" rel="noopener noreferrer" class="link-external">${p.existing_url} ↗</a>` : "-" },
-      { num: 13, label: "Proposed URL (آدرس هدف پیشنهادی)", val: p.proposed_url && p.proposed_url !== "NONE" ? `<a href="${p.proposed_url}" target="_blank" rel="noopener noreferrer" class="link-external">${p.proposed_url} ↗</a>` : "-" },
-      { num: 14, label: "Page Action (عملیات صفحه)", val: getBadgeHtml(p.page_action || "OPTIMIZE") },
-      { num: 15, label: "SERP Evidence (مدرک سئو در گوگل)", val: p.serp_evidence || "-" },
-      { num: 16, label: "Conversion Potential (پتانسیل تبدیل)", val: p.conversion_potential || "HIGH (فرضیه اولیه)" },
-      { num: 17, label: "CTR Opportunity (فرصت نرخ کلیک)", val: p.ctr_opportunity || "عادی" },
-      { num: 18, label: "Future Value (ارزش و مقیاس‌پذیری)", val: p.future_value || "MULTI_LEVEL_SCALABLE" },
-      { num: 19, label: "Decision Reason (علت انتخاب صفحه)", val: p.decision_reason || "-" },
-      { num: 20, label: "Priority (اولویت اجرا)", val: p.priority || "MEDIUM" },
-      { num: 21, label: "Confidence (میزان اطمینان)", val: `<span class="confidence-bar"><span class="confidence-fill" style="width:${Math.round((p.confidence || 0.85)*100)}%;"></span></span> (${Math.round((p.confidence || 0.85)*100)}%)` }
+      { num: 1, label: _tx("Page ID", "Page ID (شناسه صفحه)"), val: escapeHtml(p.page_id) },
+      { num: 2, label: _tx("Page Name", "Page Name (نام صفحه)"), val: escapeHtml(p.page_name) },
+      { num: 3, label: _tx("Parent Page", "Parent Page (صفحه والد)"), val: p.parent_page ? `<a href="${escapeHtml(p.parent_page)}" target="_blank" rel="noopener noreferrer" class="link-external"><bdi dir="ltr">${escapeHtml(p.parent_page)}</bdi> ↗</a>` : "/" },
+      { num: 4, label: _tx("Child Pages", "Child Pages (صفحات فرزند)"), val: escapeHtml(p.child_pages || "-") },
+      { num: 5, label: _tx("Architecture Level", "Level (سطح در معماری)"), val: formatNumber(p.level || 1) },
+      { num: 6, label: _tx("Primary Keyword", "Primary Keyword (کلمه کلیدی اصلی)"), val: `<strong>${escapeHtml(p.primary_keyword)}</strong>` },
+      { num: 7, label: _tx("Secondary Keywords", "Secondary Keywords (کلمات فرعی)"), val: escapeHtml(Array.isArray(p.secondary_keywords) ? p.secondary_keywords.join(", ") : (p.secondary_keywords || "-")) },
+      { num: 8, label: _tx("Brand", "Brand (نام برند)"), val: escapeHtml(p.brand || State.activeTenant) },
+      { num: 9, label: _tx("Location", "Location (موقعیت جغرافیایی)"), val: escapeHtml(p.location || "—") },
+      { num: 10, label: _tx("Attributes / Page Type", "Attributes (ویژگی‌ها و نوع لندینگ)"), val: escapeHtml(p.attributes || "SERVICE_LANDING") },
+      { num: 11, label: _tx("Search Intent", "Search Intent (قصد جستجو)"), val: getBadgeHtml(p.search_intent) },
+      { num: 12, label: _tx("Existing URL", "Existing URL (آدرس فعلی سایت)"), val: p.existing_url && p.existing_url !== "NONE" ? `<a href="${escapeHtml(p.existing_url)}" target="_blank" rel="noopener noreferrer" class="link-external"><bdi dir="ltr">${escapeHtml(p.existing_url)}</bdi> ↗</a>` : "-" },
+      { num: 13, label: _tx("Proposed URL", "Proposed URL (آدرس هدف پیشنهادی)"), val: p.proposed_url && p.proposed_url !== "NONE" ? `<a href="${escapeHtml(p.proposed_url)}" target="_blank" rel="noopener noreferrer" class="link-external"><bdi dir="ltr">${escapeHtml(p.proposed_url)}</bdi> ↗</a>` : "-" },
+      { num: 14, label: _tx("Page Action", "Page Action (عملیات صفحه)"), val: getBadgeHtml(p.page_action || "OPTIMIZE") },
+      { num: 15, label: _tx("SERP Evidence", "SERP Evidence (مدرک سئو در گوگل)"), val: escapeHtml(p.serp_evidence || "-") },
+      { num: 16, label: _tx("Conversion Potential", "Conversion Potential (پتانسیل تبدیل)"), val: escapeHtml(p.conversion_potential || _tx("HIGH (Hypothesis)", "HIGH (فرضیه اولیه)")) },
+      { num: 17, label: _tx("CTR Opportunity", "CTR Opportunity (فرصت نرخ کلیک)"), val: escapeHtml(p.ctr_opportunity || _tx("Standard", "عادی")) },
+      { num: 18, label: _tx("Future Value", "Future Value (ارزش و مقیاس‌پذیری)"), val: escapeHtml(p.future_value || "MULTI_LEVEL_SCALABLE") },
+      { num: 19, label: _tx("Decision Reason", "Decision Reason (علت انتخاب صفحه)"), val: escapeHtml(p.decision_reason || "-") },
+      { num: 20, label: _tx("Priority", "Priority (اولویت اجرا)"), val: escapeHtml(p.priority || "MEDIUM") },
+      { num: 21, label: _tx("Confidence", "Confidence (میزان اطمینان)"), val: `<span class="confidence-bar"><span class="confidence-fill" style="width:${Math.round((p.confidence || 0.85)*100)}%;"></span></span> (${formatNumber(Math.round((p.confidence || 0.85)*100))}${_pctSym()})` }
     ];
 
     grid.innerHTML = fields.map(f => `
       <div class="inspect-field-card">
-        <div class="inspect-label">#${f.num} — ${f.label}</div>
+        <div class="inspect-label">#${formatNumber(f.num)} — ${escapeHtml(f.label)}</div>
         <div class="inspect-val">${f.val}</div>
       </div>
     `).join("");
@@ -1567,7 +1797,7 @@ function switchModalTab(tabName) {
 // Quick Review action for a target page
 async function quickReviewPage(pageId, decision) {
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/keywords/pages/${pageId}/review`, {
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/pages/${encodeURIComponent(pageId)}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1584,11 +1814,11 @@ async function quickReviewPage(pageId, decision) {
       }
       loadPageCentricMappings();
     } else {
-      showToast(data.detail || "خطا در ثبت تصمیم", "error");
+      showToast(data.detail || _tx("Failed to submit decision.", "خطا در ثبت تصمیم"), "error");
     }
   } catch (err) {
     console.error("Error submitting page review:", err);
-    showToast("خطا در ارتباط با سرور", "error");
+    showToast(_tx("Server connection error.", "خطا در ارتباط با سرور"), "error");
   }
 }
 
@@ -1599,7 +1829,7 @@ async function submitModalPageReview(decision) {
 
   const notes = document.getElementById("pageReviewNotes") ? document.getElementById("pageReviewNotes").value.trim() : "";
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/keywords/pages/${pageId}/review`, {
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/pages/${encodeURIComponent(pageId)}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1616,11 +1846,11 @@ async function submitModalPageReview(decision) {
       closeModal("mappingInspectModal");
       loadPageCentricMappings();
     } else {
-      showToast(data.detail || "خطا در ثبت تصمیم", "error");
+      showToast(data.detail || _tx("Failed to submit decision.", "خطا در ثبت تصمیم"), "error");
     }
   } catch (err) {
     console.error("Error submitting modal page review:", err);
-    showToast("خطا در ارتباط با سرور", "error");
+    showToast(_tx("Server connection error.", "خطا در ارتباط با سرور"), "error");
   }
 }
 
@@ -1630,16 +1860,18 @@ function inspectMapping21(mappingId) {
 }
 
 async function loadPageOpportunities() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/keywords/opportunities`);
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/opportunities`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const tbody = document.getElementById("kwOpportunitiesTableBody");
+    if (!tbody) return;
     const opps = data.opportunities || [];
 
     if (opps.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">فرصت لندینگ جدیدی یافت نشد.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">${escapeHtml(_tx("No new landing page opportunities found.", "فرصت لندینگ جدیدی یافت نشد."))}</td></tr>`;
       return;
     }
 
@@ -1653,14 +1885,14 @@ async function loadPageOpportunities() {
       return `
         <tr>
           <td>
-            <strong>${pkw}</strong>
-            <a href="https://www.google.com/search?q=${encodeURIComponent(pkw)}" target="_blank" rel="noopener noreferrer" class="link-external" style="margin-right:6px; text-decoration:none; font-size:0.75rem;">SERP ↗</a>
+            <strong>${escapeHtml(pkw)}</strong>
+            <a href="https://www.google.com/search?q=${encodeURIComponent(pkw)}" target="_blank" rel="noopener noreferrer" class="link-external" style="margin-inline-start:6px; text-decoration:none; font-size:0.75rem;">SERP ↗</a>
           </td>
-          <td><a href="${url}" target="_blank" rel="noopener noreferrer" class="link-external" style="color:var(--accent-blue); text-decoration:none; font-size:0.8rem;">${url} ↗</a></td>
-          <td>${title}</td>
-          <td>${h1}</td>
+          <td><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="link-external" style="color:var(--accent-blue); text-decoration:none; font-size:0.8rem;"><bdi dir="ltr">${escapeHtml(url)}</bdi> ↗</a></td>
+          <td>${escapeHtml(title)}</td>
+          <td>${escapeHtml(h1)}</td>
           <td>${getBadgeHtml(prio)}</td>
-          <td style="font-size:0.8rem; color:var(--text-muted);">${reason}</td>
+          <td style="font-size:0.8rem; color:var(--text-muted);">${escapeHtml(reason)}</td>
         </tr>
       `;
     }).join("");
@@ -1669,16 +1901,18 @@ async function loadPageOpportunities() {
   }
 }
 
-// 4.5 Dedicated Title & H1 SEO Workbench for the 30 Selected Menu Services
+// 4.5 Dedicated Title & H1 SEO Workbench for Selected Core Pages
 async function loadSelectedServices() {
+  if (!State.activeTenant) return;
   try {
     const q = (document.getElementById("selectedServicesSearchInput")?.value || "").trim();
-    const cat = document.getElementById("selectedServicesCategoryFilter")?.value || "ALL";
+    const catSelect = document.getElementById("selectedServicesCategoryFilter");
+    const cat = catSelect?.value || "ALL";
 
     // Update download links
     const setHref = (id, filename) => {
       const el = document.getElementById(id);
-      if (el) el.href = `/api/v1/projects/${State.activeTenant}/reports/download?filename=${encodeURIComponent(filename)}`;
+      if (el) el.href = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports/download?filename=${encodeURIComponent(filename)}`;
     };
     setHref("btnDlSelectedXlsx", "Selected_Services_Keyword_Targeting_Master.xlsx");
     setHref("btnDlSelectedCoreCsv", "Selected_Services_Keyword_Mapping_30.csv");
@@ -1686,39 +1920,48 @@ async function loadSelectedServices() {
     
     const previewBtn = document.getElementById("btnPreviewSelectedHtml");
     if (previewBtn) {
-      previewBtn.href = `/api/v1/projects/${State.activeTenant}/reports/download?filename=Selected_Services_Keyword_Report.html`;
+      previewBtn.href = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports/download?filename=Selected_Services_Keyword_Report.html`;
     }
 
-    let url = `/api/v1/projects/${State.activeTenant}/keywords/selected-services?category=${encodeURIComponent(cat)}`;
+    let url = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/selected-services?category=${encodeURIComponent(cat)}`;
     if (q) url += `&search=${encodeURIComponent(q)}`;
 
     const res = await fetch(url);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
+    const services = data.services || [];
+
+    // Dynamically populate category filter options from project data
+    if (catSelect && cat === "ALL") {
+      const uniqueCats = Array.from(new Set(services.map(s => String(s.Category || "").trim()).filter(Boolean)));
+      while (catSelect.options.length > 1) catSelect.remove(1);
+      uniqueCats.forEach(cName => {
+        const opt = document.createElement("option");
+        opt.value = cName;
+        opt.textContent = cName;
+        catSelect.appendChild(opt);
+      });
+    }
+
     // Update KPIs
     const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    setTxt("kpiSelectedCount", data.total_services || 0);
+    setTxt("kpiSelectedCount", formatNumber(data.total_services || 0));
     setTxt("kpiSelectedVolume", formatNumber(data.total_search_volume || 0));
     setTxt("kpiSelectedKeywords", formatNumber(data.total_keywords || 0));
 
     const tbody = document.getElementById("selectedServicesTableBody");
     if (!tbody) return;
 
-    const services = data.services || [];
     if (services.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:35px; color:var(--text-muted);">خدمتی با این مشخصات یافت نشد.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:35px; color:var(--text-muted);">${escapeHtml(_tx("No matching pages found.", "صفحه‌ای با این مشخصات یافت نشد."))}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = services.map((s, idx) => {
-      const sid = s.Service_ID || s.page_id || `SRV-${idx+1}`;
+      const sid = s.Service_ID || s.page_id || `SRV-${idx + 1}`;
       const pid = s.page_id || sid;
-      const cat = s.Category || "-";
-      let catBadgeColor = "background:rgba(59, 130, 246, 0.15); color:#60a5fa; border:1px solid rgba(59, 130, 246, 0.35);";
-      if (cat.includes("نظافت")) catBadgeColor = "background:rgba(16, 185, 129, 0.15); color:#34d399; border:1px solid rgba(16, 185, 129, 0.35);";
-      else if (cat.includes("صنعتی")) catBadgeColor = "background:rgba(245, 158, 11, 0.15); color:#fbbf24; border:1px solid rgba(245, 158, 11, 0.35);";
-      else if (cat.includes("سرمایش")) catBadgeColor = "background:rgba(6, 182, 212, 0.15); color:#22d3ee; border:1px solid rgba(6, 182, 212, 0.35);";
+      const catLabel = s.Category || "-";
 
       const srvName = s.Service_Name || s.page_name || "-";
       const pkw = s.primary_keyword || srvName;
@@ -1733,9 +1976,9 @@ async function loadSelectedServices() {
       const kw1_v = s.seo_title_kw1_volume || 0;
       const kw2 = s.seo_title_kw2 || "";
       const kw2_v = s.seo_title_kw2_volume || 0;
-      const liveTitle = s.live_title || "ثبت نشده";
-      const liveH1 = s.live_h1 || "فاقد تگ H1 ⚠️";
-      const isMissingH1 = liveH1.includes("فاقد") || liveH1 === "ثبت نشده";
+      const liveTitle = s.live_title || _tx("Not set", "ثبت نشده");
+      const liveH1 = s.live_h1 || _tx("Missing H1", "فاقد تگ H1");
+      const isMissingH1 = !s.live_h1 || String(liveH1).includes("فاقد") || String(liveH1).toLowerCase().includes("missing");
 
       const titleLen = seoTitle.length;
       const h1Len = h1.length;
@@ -1744,12 +1987,11 @@ async function loadSelectedServices() {
       if (titleLen > 65) titleCounterColor = "#ef4444";
       else if (titleLen > 60) titleCounterColor = "#f59e0b";
 
-      // Top keyword chips (safe array guard + light/dark semantic tokens)
       const topKws = Array.isArray(s.top_keywords)
         ? s.top_keywords
         : (Array.isArray(s.assigned_keywords) ? s.assigned_keywords : []);
       const chipsHtml = topKws.slice(0, 4).map(k => `
-        <span class="badge-status optimize" style="font-weight:600;" title="حجم جستجو: ${formatNumber(k.volume || k.search_volume || 0)}">
+        <span class="badge-status optimize" style="font-weight:600;" title="${escapeHtml(_tx("Search volume:", "حجم جستجو:"))} ${formatNumber(k.volume || k.search_volume || 0)}">
           ${escapeHtml(k.keyword || "")} <strong>(${formatNumber(k.volume || k.search_volume || 0)})</strong>
         </span>
       `).join("");
@@ -1757,30 +1999,30 @@ async function loadSelectedServices() {
       const allKws = Array.isArray(s.assigned_keywords) && s.assigned_keywords.length > 0 ? s.assigned_keywords : topKws;
       const allKwsHtml = allKws.map((k, kIdx) => `
         <tr>
-          <td style="padding:5px 8px; color:var(--text-muted); font-size:0.75rem;">${kIdx+1}</td>
+          <td style="padding:5px 8px; color:var(--text-muted); font-size:0.75rem;">${formatNumber(kIdx + 1)}</td>
           <td style="padding:5px 8px; font-weight:600; font-size:0.82rem; color:var(--text-main);">${escapeHtml(k.keyword || '')}</td>
           <td style="padding:5px 8px; color:var(--accent-emerald); font-weight:700; font-size:0.82rem;">${formatNumber(k.search_volume || k.volume || 0)}</td>
-          <td style="padding:5px 8px; color:var(--text-muted); font-size:0.75rem;">${k.role || (kIdx===0 ? 'PRIMARY' : 'SECONDARY')}</td>
-          <td style="padding:5px 8px; color:var(--accent-primary); font-size:0.75rem;">${k.search_intent || k.intent || 'TRANSACTIONAL'}</td>
+          <td style="padding:5px 8px; color:var(--text-muted); font-size:0.75rem;">${escapeHtml(k.role || (kIdx === 0 ? 'PRIMARY' : 'SECONDARY'))}</td>
+          <td style="padding:5px 8px; color:var(--accent-primary); font-size:0.75rem;">${escapeHtml(k.search_intent || k.intent || 'TRANSACTIONAL')}</td>
         </tr>
       `).join("");
 
       return `
-        <tr id="row-${sid}" style="vertical-align: top;">
+        <tr id="row-${escapeHtml(sid)}" style="vertical-align: top;">
           <td style="text-align: center; font-weight: 700; width: 45px; color:var(--text-muted);">
-            ${idx + 1}
+            ${formatNumber(idx + 1)}
           </td>
           <td style="width: 210px;">
             <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
-              <span class="badge-status optimize">${cat}</span>
-              <code style="font-size:0.72rem; color:var(--text-muted);">${pid}</code>
-              <a href="${menuUrl}" target="_blank" rel="noopener noreferrer" title="مشاهده صفحه در سایت" class="link-external" style="margin-inline-start:auto; font-size:0.78rem;">لینک ↗</a>
+              <span class="badge-status optimize">${escapeHtml(catLabel)}</span>
+              <code style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(pid)}</code>
+              ${menuUrl && menuUrl !== "-" ? `<a href="${escapeHtml(menuUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(_tx("Open live page", "مشاهده صفحه در سایت"))}" class="link-external" style="margin-inline-start:auto; font-size:0.78rem;">${escapeHtml(_tx("Link ↗", "لینک ↗"))}</a>` : ""}
             </div>
-            <div style="font-weight: 700; font-size: 0.94rem; color: var(--text-main); margin-bottom: 6px;">
-              ${srvName}
+            <div class="sel-srv-name" style="font-weight: 700; font-size: 0.94rem; color: var(--text-main); margin-bottom: 6px;">
+              ${escapeHtml(srvName)}
             </div>
             <div style="display:flex; align-items:center; gap:6px; font-size:0.76rem;">
-              <span style="color:var(--text-muted);">حجم ماهانه:</span>
+              <span style="color:var(--text-muted);">${escapeHtml(_tx("Monthly Vol:", "حجم ماهانه:"))}</span>
               <span class="badge-status active">${formatNumber(vol)}</span>
             </div>
           </td>
@@ -1788,72 +2030,74 @@ async function loadSelectedServices() {
           <td style="width: 250px;">
             <div style="background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:6px; padding:6px 9px; margin-bottom:8px; font-size:0.76rem;">
               <div style="margin-bottom:4px; display:flex; justify-content:space-between; align-items:center; gap:4px;">
-                <span style="color:var(--text-muted);">۱. محلی:</span>
+                <span style="color:var(--text-muted);">${escapeHtml(_tx("1. Variant:", "۱. کلیدواژه فرعی:"))}</span>
                 <strong style="color:var(--accent-primary);">${escapeHtml(kw1)}</strong>
                 <span class="badge-status active">${formatNumber(kw1_v)}</span>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-                <span style="color:#94a3b8;">۲. کلمه اصلی:</span>
-                <strong style="color:#fbbf24; margin:0 4px;">${escapeHtml(kw2)}</strong>
-                <span style="color:#34d399; font-weight:bold; background:rgba(16,185,129,0.15); padding:1px 5px; border-radius:4px; font-size:0.72rem;">${formatNumber(kw2_v)}</span>
+                <span style="color:var(--text-muted);">${escapeHtml(_tx("2. Primary:", "۲. کلمه اصلی:"))}</span>
+                <strong class="sel-srv-pkw" style="color:var(--accent-amber); margin:0 4px;">${escapeHtml(kw2 || pkw)}</strong>
+                <span style="color:var(--accent-emerald); font-weight:bold; background:var(--accent-success-soft); padding:1px 5px; border-radius:4px; font-size:0.72rem;">${formatNumber(kw2_v)}</span>
               </div>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px;">
               ${chipsHtml}
             </div>
-            <button type="button" class="btn btn-secondary btn-xs" onclick="toggleKwAccordion('${sid}')" 
-                    style="font-size:0.72rem; padding:3px 8px; background:rgba(255,255,255,0.06); border:1px solid #334155; border-radius:6px; color:#94a3b8; cursor:pointer;">
-              🔍 تمام کلمات (${kwCount}) ▾
+            <button type="button" class="btn btn-secondary btn-xs" onclick="toggleKwAccordion('${escapeHtml(sid)}')"
+                    style="font-size:0.72rem; padding:3px 8px; cursor:pointer;">
+              ${escapeHtml(_tx("All Keywords ({cnt}) ▾", "تمام کلمات ({cnt}) ▾", { cnt: formatNumber(kwCount) }))}
             </button>
           </td>
 
           <!-- 3. SEO Title Input (Editable) -->
           <td style="min-width: 320px; padding: 12px 10px;">
             <div style="position:relative; margin-bottom:5px;">
-              <input type="text" id="title-input-${sid}" class="title-input form-control" value="${escapeHtml(seoTitle)}" 
-                     data-sid="${sid}" oninput="updateCharCount('${sid}')"
-                     style="width:100%; background:#0f172a; border:1px solid #334155; color:#fff; border-radius:6px; padding:8px 32px 8px 10px; font-size:0.88rem; box-sizing:border-box;">
-              <button type="button" onclick="copyInputVal('title-input-${sid}', this)" title="کپی سئو تایتل"
-                      style="position:absolute; left:6px; top:7px; background:none; border:none; color:#94a3b8; cursor:pointer; font-size:0.85rem; padding:2px;">
+              <input type="text" id="title-input-${escapeHtml(sid)}" class="title-input form-control" value="${escapeHtml(seoTitle)}"
+                     data-sid="${escapeHtml(sid)}" oninput="updateCharCount('${escapeHtml(sid)}')"
+                     style="width:100%; background:var(--bg-input); border:1px solid var(--border-color); color:var(--text-main); border-radius:6px; padding-block:8px; padding-inline-start:10px; padding-inline-end:32px; font-size:0.88rem; box-sizing:border-box;">
+              <button type="button" onclick="copyInputVal('title-input-${escapeHtml(sid)}', this)" title="${escapeHtml(_tx("Copy SEO Title", "کپی سئو تایتل"))}"
+                      style="position:absolute; inset-inline-end:6px; top:7px; background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:0.85rem; padding:2px;">
                 📋
               </button>
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; flex-wrap:wrap; gap:4px;">
-              <span id="title-counter-${sid}" style="color:${titleCounterColor}; font-weight:bold;">${titleLen} / ۶۰ کاراکتر</span>
-              <span style="color:#64748b; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="تایتل فعلی در سایت: ${escapeHtml(liveTitle)}">
-                فعلی: ${escapeHtml(liveTitle)}
+              <span id="title-counter-${escapeHtml(sid)}" style="color:${titleCounterColor}; font-weight:bold;">${escapeHtml(_tx("{len} / 60 chars", "{len} / ۶۰ کاراکتر", { len: formatNumber(titleLen) }))}</span>
+              <span style="color:var(--text-dim); max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(_tx("Live title:", "تایتل فعلی در سایت:"))} ${escapeHtml(liveTitle)}">
+                ${escapeHtml(_tx("Live:", "فعلی:"))} ${escapeHtml(liveTitle)}
               </span>
             </div>
           </td>
 
           <!-- 4. H1 Tag & Meta Description Inputs (Editable) -->
           <td style="min-width: 320px; padding: 12px 10px;">
-            <div style="font-size:0.75rem; color:#94a3b8; font-weight:bold; margin-bottom:3px;">تگ H1 اصولی (۳۵-۵۰ کاراکتر):</div>
+            <div style="font-size:0.75rem; color:var(--text-muted); font-weight:bold; margin-bottom:3px;">${escapeHtml(_tx("Target H1 (35–50 chars):", "تگ H1 اصولی (۳۵-۵۰ کاراکتر):"))}</div>
             <div style="position:relative; margin-bottom:4px;">
-              <input type="text" id="h1-input-${sid}" class="h1-input form-control" value="${escapeHtml(h1)}" 
-                     data-sid="${sid}" oninput="updateH1CharCount('${sid}')"
-                     style="width:100%; background:#0f172a; border:1px solid #334155; color:#fff; border-radius:6px; padding:7px 32px 7px 8px; font-size:0.84rem; box-sizing:border-box;">
-              <button type="button" onclick="copyInputVal('h1-input-${sid}', this)" title="کپی تگ H1"
-                      style="position:absolute; left:6px; top:6px; background:none; border:none; color:#94a3b8; cursor:pointer; font-size:0.85rem; padding:2px;">
+              <input type="text" id="h1-input-${escapeHtml(sid)}" class="h1-input form-control" value="${escapeHtml(h1)}"
+                     data-sid="${escapeHtml(sid)}" oninput="updateH1CharCount('${escapeHtml(sid)}')"
+                     style="width:100%; background:var(--bg-input); border:1px solid var(--border-color); color:var(--text-main); border-radius:6px; padding-block:7px; padding-inline-start:8px; padding-inline-end:32px; font-size:0.84rem; box-sizing:border-box;">
+              <button type="button" onclick="copyInputVal('h1-input-${escapeHtml(sid)}', this)" title="${escapeHtml(_tx("Copy H1", "کپی تگ H1"))}"
+                      style="position:absolute; inset-inline-end:6px; top:6px; background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:0.85rem; padding:2px;">
                 📋
               </button>
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; flex-wrap:wrap; gap:4px; margin-bottom:8px;">
-              <span id="h1-counter-${sid}" style="color:#38bdf8; font-weight:bold;">${h1Len} کاراکتر</span>
-              ${isMissingH1 ? '<span style="color:#ef4444; font-weight:bold; background:rgba(239,68,68,0.15); padding:1px 6px; border-radius:4px;">فاقد تگ H1 در سایت ⚠️</span>' : `<span style="color:#64748b; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="H1 فعلی: ${escapeHtml(liveH1)}">فعلی: ${escapeHtml(liveH1)}</span>`}
+              <span id="h1-counter-${escapeHtml(sid)}" style="color:var(--accent-cyan); font-weight:bold;">${escapeHtml(_tx("{len} chars", "{len} کاراکتر", { len: formatNumber(h1Len) }))}</span>
+              ${isMissingH1
+                ? `<span style="color:var(--accent-rose); font-weight:bold; background:var(--accent-danger-soft); padding:1px 6px; border-radius:4px;">${escapeHtml(_tx("Missing H1 on site", "فاقد تگ H1 در سایت"))}</span>`
+                : `<span style="color:var(--text-dim); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(_tx("Live H1:", "H1 فعلی:"))} ${escapeHtml(liveH1)}">${escapeHtml(_tx("Live:", "فعلی:"))} ${escapeHtml(liveH1)}</span>`}
             </div>
 
             <!-- Meta Description -->
-            <div style="border-top:1px dashed #334155; padding-top:6px;">
+            <div style="border-top:1px dashed var(--border-color); padding-top:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; font-size:0.75rem;">
-                <span style="color:#94a3b8; font-weight:bold;">توضیحات متا (Meta Description):</span>
-                <span id="desc-counter-${sid}" style="color:#fbbf24; font-weight:bold;">${metaDescLen} / ۱۵۵ کاراکتر</span>
+                <span style="color:var(--text-muted); font-weight:bold;">${escapeHtml(_tx("Meta Description:", "توضیحات متا (Meta Description):"))}</span>
+                <span id="desc-counter-${escapeHtml(sid)}" style="color:var(--accent-amber); font-weight:bold;">${escapeHtml(_tx("{len} / 155 chars", "{len} / ۱۵۵ کاراکتر", { len: formatNumber(metaDescLen) }))}</span>
               </div>
               <div style="position:relative;">
-                <textarea id="desc-input-${sid}" class="form-control" rows="2" data-sid="${sid}" oninput="updateDescCharCount('${sid}')"
-                          style="width:100%; background:#0b1120; border:1px solid #334155; color:#cbd5e1; border-radius:6px; padding:6px 28px 6px 6px; font-size:0.78rem; line-height:1.4; resize:vertical; box-sizing:border-box;">${escapeHtml(metaDesc)}</textarea>
-                <button type="button" onclick="copyInputVal('desc-input-${sid}', this)" title="کپی متادیسکریپشن"
-                        style="position:absolute; left:4px; top:4px; background:none; border:none; color:#94a3b8; cursor:pointer; font-size:0.8rem; padding:2px;">
+                <textarea id="desc-input-${escapeHtml(sid)}" class="form-control" rows="2" data-sid="${escapeHtml(sid)}" oninput="updateDescCharCount('${escapeHtml(sid)}')"
+                          style="width:100%; background:var(--bg-input); border:1px solid var(--border-color); color:var(--text-secondary); border-radius:6px; padding-block:6px; padding-inline-start:6px; padding-inline-end:28px; font-size:0.78rem; line-height:1.4; resize:vertical; box-sizing:border-box;">${escapeHtml(metaDesc)}</textarea>
+                <button type="button" onclick="copyInputVal('desc-input-${escapeHtml(sid)}', this)" title="${escapeHtml(_tx("Copy Meta Description", "کپی متادیسکریپشن"))}"
+                        style="position:absolute; inset-inline-end:4px; top:4px; background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:0.8rem; padding:2px;">
                   📋
                 </button>
               </div>
@@ -1862,29 +2106,29 @@ async function loadSelectedServices() {
 
           <!-- 5. Save Action -->
           <td style="width: 85px; text-align: center; vertical-align: middle; padding: 12px 6px;">
-            <button type="button" id="btn-save-${sid}" class="btn btn-primary btn-sm" onclick="saveSingleTitle('${sid}')" 
-                    style="padding:6px 12px; font-size:0.8rem; background:#2563eb; border-color:#1d4ed8; border-radius:6px; cursor:pointer; font-weight:bold; margin:auto;">
-              💾 ذخیره
+            <button type="button" id="btn-save-${escapeHtml(sid)}" class="btn btn-primary btn-sm" onclick="saveSingleTitle('${escapeHtml(sid)}')"
+                    style="padding:6px 12px; font-size:0.8rem; border-radius:6px; cursor:pointer; font-weight:bold; margin:auto;">
+              ${escapeHtml(_tx("Save", "ذخیره"))}
             </button>
           </td>
         </tr>
 
         <!-- Accordion Drawer Row for All Keywords -->
-        <tr id="accordion-${sid}" style="display:none; background:#0b1120;">
-          <td colspan="6" style="padding:14px 20px; border-bottom:2px solid #334155;">
+        <tr id="accordion-${escapeHtml(sid)}" style="display:none; background:var(--bg-subtle);">
+          <td colspan="6" style="padding:14px 20px; border-bottom:2px solid var(--border-color);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-              <strong style="color:#60a5fa; font-size:0.88rem;">📊 بانک کلمات کلیدی کامل برای خدمت: ${srvName} (تعداد: ${allKws.length})</strong>
-              <button type="button" class="btn btn-secondary btn-xs" onclick="toggleKwAccordion('${sid}')" style="font-size:0.75rem; cursor:pointer;">بستن ✕</button>
+              <strong style="color:var(--accent-primary); font-size:0.88rem;">${escapeHtml(_tx("Full Keyword Cluster for: {name} ({cnt})", "بانک کلمات کلیدی کامل برای: {name} (تعداد: {cnt})", { name: srvName, cnt: formatNumber(allKws.length) }))}</strong>
+              <button type="button" class="btn btn-secondary btn-xs" onclick="toggleKwAccordion('${escapeHtml(sid)}')" style="font-size:0.75rem; cursor:pointer;">${escapeHtml(_tx("Close ✕", "بستن ✕"))}</button>
             </div>
-            <div style="max-height:220px; overflow-y:auto; border:1px solid #1e293b; border-radius:8px;">
-              <table style="width:100%; border-collapse:collapse; font-size:0.8rem; text-align:right;">
+            <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border-color); border-radius:8px;">
+              <table style="width:100%; border-collapse:collapse; font-size:0.8rem; text-align:start;">
                 <thead>
-                  <tr style="background:#1e293b; color:#94a3b8; position:sticky; top:0;">
+                  <tr style="background:var(--bg-card); color:var(--text-muted); position:sticky; top:0;">
                     <th style="padding:6px 8px; width:40px;">#</th>
-                    <th style="padding:6px 8px;">کلمه کلیدی</th>
-                    <th style="padding:6px 8px; width:100px;">سرچ والیوم</th>
-                    <th style="padding:6px 8px; width:90px;">نقش (Role)</th>
-                    <th style="padding:6px 8px; width:120px;">نیت کاربر</th>
+                    <th style="padding:6px 8px;">${escapeHtml(_tx("Keyword", "کلمه کلیدی"))}</th>
+                    <th style="padding:6px 8px; width:100px;">${escapeHtml(_tx("Volume", "سرچ والیوم"))}</th>
+                    <th style="padding:6px 8px; width:90px;">${escapeHtml(_tx("Role", "نقش (Role)"))}</th>
+                    <th style="padding:6px 8px; width:120px;">${escapeHtml(_tx("Intent", "نیت کاربر"))}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1906,7 +2150,7 @@ function updateCharCount(sid) {
   const counter = document.getElementById(`title-counter-${sid}`);
   if (!input || !counter) return;
   const len = input.value.length;
-  counter.textContent = `${len} / ۶۰ کاراکتر`;
+  counter.textContent = _tx("{len} / 60 chars", "{len} / ۶۰ کاراکتر", { len: formatNumber(len) });
   if (len > 65) counter.style.color = "#ef4444";
   else if (len > 60) counter.style.color = "#f59e0b";
   else if (len >= 40) counter.style.color = "#10b981";
@@ -1917,7 +2161,7 @@ function updateH1CharCount(sid) {
   const input = document.getElementById(`h1-input-${sid}`);
   const counter = document.getElementById(`h1-counter-${sid}`);
   if (!input || !counter) return;
-  counter.textContent = `${input.value.length} کاراکتر`;
+  counter.textContent = _tx("{len} chars", "{len} کاراکتر", { len: formatNumber(input.value.length) });
 }
 
 function updateDescCharCount(sid) {
@@ -1925,7 +2169,7 @@ function updateDescCharCount(sid) {
   const counter = document.getElementById(`desc-counter-${sid}`);
   if (!input || !counter) return;
   const len = input.value.length;
-  counter.textContent = `${len} / ۱۵۵ کاراکتر`;
+  counter.textContent = _tx("{len} / 155 chars", "{len} / ۱۵۵ کاراکتر", { len: formatNumber(len) });
   if (len > 160) counter.style.color = "#ef4444";
   else if (len >= 135) counter.style.color = "#10b981";
   else counter.style.color = "#fbbf24";
@@ -1940,7 +2184,7 @@ function copyInputVal(inputId, btnEl) {
     btnEl.style.color = "#10b981";
     setTimeout(() => {
       btnEl.innerHTML = orig;
-      btnEl.style.color = "#94a3b8";
+      btnEl.style.color = "var(--text-muted)";
     }, 1500);
   });
 }
@@ -1969,8 +2213,8 @@ async function saveSingleTitle(sid) {
   };
 
   try {
-    if (btn) { btn.disabled = true; btn.textContent = "در حال ذخیره..."; }
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/keywords/selected-services/save`, {
+    if (btn) { btn.disabled = true; btn.textContent = _tx("Saving...", "در حال ذخیره..."); }
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/selected-services/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -1978,21 +2222,21 @@ async function saveSingleTitle(sid) {
     const data = await res.json();
     if (data.status === "SUCCESS") {
       if (btn) {
-        btn.textContent = "ذخیره شد ✓";
+        btn.textContent = _tx("Saved ✓", "ذخیره شد ✓");
         btn.style.background = "#10b981";
         btn.style.borderColor = "#059669";
         setTimeout(() => {
           btn.disabled = false;
-          btn.textContent = "💾 ذخیره";
-          btn.style.background = "#2563eb";
-          btn.style.borderColor = "#1d4ed8";
+          btn.textContent = _tx("Save", "ذخیره");
+          btn.style.background = "";
+          btn.style.borderColor = "";
         }, 2000);
       }
-      showSaveToast(data.message || "تغییرات با موفقیت ذخیره شد.");
+      showSaveToast(data.message || _tx("Changes saved successfully.", "تغییرات با موفقیت ذخیره شد."));
     }
   } catch (err) {
     console.error("Save error:", err);
-    if (btn) { btn.disabled = false; btn.textContent = "خطا در ذخیره"; }
+    if (btn) { btn.disabled = false; btn.textContent = _tx("Save failed", "خطا در ذخیره"); }
   }
 }
 
@@ -2002,11 +2246,13 @@ async function saveAllSelectedTitles() {
   rows.forEach(input => {
     const sid = input.dataset.sid;
     const h1Input = document.getElementById(`h1-input-${sid}`);
+    const descInput = document.getElementById(`desc-input-${sid}`);
     if (sid && h1Input) {
       items.push({
         service_id: sid,
         seo_title: input.value.trim(),
-        h1: h1Input.value.trim()
+        h1: h1Input.value.trim(),
+        meta_description: descInput ? descInput.value.trim() : ""
       });
     }
   });
@@ -2015,8 +2261,8 @@ async function saveAllSelectedTitles() {
 
   const saveBtn = document.getElementById("btnBulkSaveTitles");
   try {
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "در حال ذخیره همه..."; }
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/keywords/selected-services/save`, {
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = _tx("Saving all...", "در حال ذخیره همه..."); }
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/keywords/selected-services/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ items })
@@ -2024,38 +2270,42 @@ async function saveAllSelectedTitles() {
     const data = await res.json();
     if (data.status === "SUCCESS") {
       if (saveBtn) {
-        saveBtn.textContent = "همه ذخیره شدند ✓";
+        saveBtn.textContent = _tx("All saved ✓", "همه ذخیره شدند ✓");
         setTimeout(() => {
           saveBtn.disabled = false;
-          saveBtn.textContent = "💾 ذخیره همه تغییرات";
+          saveBtn.textContent = _tx("Save All Changes", "ذخیره همه تغییرات");
         }, 2500);
       }
-      showSaveToast(data.message || `تغییرات تمامی ${items.length} خدمت با موفقیت ذخیره شد.`);
+      showSaveToast(data.message || _tx("Saved changes for {count} pages.", "تغییرات {count} صفحه با موفقیت ذخیره شد.", { count: formatNumber(items.length) }));
     }
   } catch (err) {
     console.error("Bulk save error:", err);
-    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "خطا در ذخیره"; }
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = _tx("Save failed", "خطا در ذخیره"); }
   }
 }
 
 function copyAllTitlesAndH1() {
   const rows = document.querySelectorAll(".title-input");
-  let tsv = "ردیف\tنام خدمت\tکلمه کانون\tسئو تایتل (SEO Title)\tتگ H1 (H1 Tag)\n";
+  let tsv = _tx("Row\tPage\tPrimary Keyword\tSEO Title\tH1 Tag\n", "ردیف\tنام صفحه\tکلمه اصلی\tسئو تایتل (SEO Title)\tتگ H1 (H1 Tag)\n");
   let count = 0;
   rows.forEach((input, i) => {
     const sid = input.dataset.sid;
     const h1Input = document.getElementById(`h1-input-${sid}`);
     const rowEl = document.getElementById(`row-${sid}`);
-    const srvName = rowEl ? rowEl.querySelector("div[style*='font-weight: 800']")?.textContent.trim() : "";
-    const pkw = rowEl ? rowEl.querySelector("strong[style*='color:#60a5fa']")?.textContent.trim() : "";
+    const srvName = rowEl ? rowEl.querySelector(".sel-srv-name")?.textContent.trim() || "" : "";
+    const pkw = rowEl ? rowEl.querySelector(".sel-srv-pkw")?.textContent.trim() || "" : "";
     if (sid && h1Input) {
-      tsv += `${i+1}\t${srvName}\t${pkw}\t${input.value.trim()}\t${h1Input.value.trim()}\n`;
+      tsv += `${i + 1}\t${srvName}\t${pkw}\t${input.value.trim()}\t${h1Input.value.trim()}\n`;
       count++;
     }
   });
 
   navigator.clipboard.writeText(tsv).then(() => {
-    showSaveToast(`اطلاعات سئو تایتل و H1 تمامی ${count} خدمت در کلیپ‌بورد کپی شد (آماده پیست در اکسل/گوگل شیت).`);
+    showSaveToast(_tx(
+      "Copied SEO Titles & H1 tags for {count} pages (ready for Excel/Sheets).",
+      "اطلاعات سئو تایتل و H1 تمامی {count} صفحه در کلیپ‌بورد کپی شد.",
+      { count: formatNumber(count) }
+    ));
   });
 }
 
@@ -2133,7 +2383,7 @@ function getFilteredTagUrls() {
         if (x.live_removal_status === "REDIRECTED_301") return 3;
         return 4;
       };
-      return (rank(a) - rank(b)) || ((b.gsc_impressions_3m || 0) - (a.gsc_impressions_3m || 0)) || ((b.gsc_impressions || 0) - (a.gsc_impressions || 0)) || a.url.localeCompare(b.url, "fa");
+      return (rank(a) - rank(b)) || ((b.gsc_impressions_3m || 0) - (a.gsc_impressions_3m || 0)) || ((b.gsc_impressions || 0) - (a.gsc_impressions || 0)) || a.url.localeCompare(b.url, _locale());
     });
   } else if (sortMode === "recent_3m_desc") {
     items = [...items].sort((a, b) => ((b.gsc_impressions_3m || 0) - (a.gsc_impressions_3m || 0)) || ((b.gsc_clicks_3m || 0) - (a.gsc_clicks_3m || 0)) || ((b.gsc_impressions || 0) - (a.gsc_impressions || 0)));
@@ -2142,9 +2392,9 @@ function getFilteredTagUrls() {
   } else if (sortMode === "clicks_desc") {
     items = [...items].sort((a, b) => ((b.gsc_clicks || 0) - (a.gsc_clicks || 0)) || ((b.gsc_impressions || 0) - (a.gsc_impressions || 0)) || ((b.inlinks || 0) - (a.inlinks || 0)));
   } else if (sortMode === "inlinks_desc") {
-    items = [...items].sort((a, b) => ((b.inlinks || 0) - (a.inlinks || 0)) || a.url.localeCompare(b.url, "fa"));
+    items = [...items].sort((a, b) => ((b.inlinks || 0) - (a.inlinks || 0)) || a.url.localeCompare(b.url, _locale()));
   } else if (sortMode === "alpha_asc") {
-    items = [...items].sort((a, b) => (a.clean_slug || a.slug).localeCompare(b.clean_slug || b.slug, "fa"));
+    items = [...items].sort((a, b) => (a.clean_slug || a.slug).localeCompare(b.clean_slug || b.slug, _locale()));
   }
   return items;
 }
@@ -2158,24 +2408,19 @@ function renderTechTagUrls() {
   if (!tbody) return;
 
   if (!payload || !payload.tags || payload.tags.length === 0) {
-    if (summaryEl) summaryEl.textContent = "هیچ آدرس /tag/ در داده‌های خزش ثبت نشده است.";
-    tbody.innerHTML = `<tr><td colspan="8" class="cs-empty-cell">آدرس /tag/ یافت نشد.</td></tr>`;
+    if (summaryEl) summaryEl.textContent = _tx("No /tag/ URLs recorded in crawl data.", "هیچ آدرس /tag/ در داده‌های خزش ثبت نشده است.");
+    tbody.innerHTML = `<tr><td colspan="8" class="cs-empty-cell">${escapeHtml(_tx("No /tag/ URLs found.", "آدرس /tag/ یافت نشد."))}</td></tr>`;
     return;
   }
 
   if (verifiedEl) {
     const rawTs = payload.last_verified_at_utc;
-    let timeText = "بدون بررسی زنده";
+    let timeText = _tx("Not live-checked yet", "بدون بررسی زنده");
     if (rawTs) {
-      try {
-        const dt = new Date(rawTs);
-        timeText = `آخرین راستی‌آزمایی زنده: ${dt.toLocaleDateString("fa-IR")} — ${dt.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" })}`;
-      } catch {
-        timeText = `آخرین بررسی: ${rawTs}`;
-      }
+      timeText = _tx("Last live check: {time}", "آخرین راستی‌آزمایی زنده: {time}", { time: formatDate(rawTs) });
     }
     verifiedEl.className = `cs-pill cs-tone-${payload.last_verified_at_utc ? "success" : "neutral"}`;
-    verifiedEl.textContent = payload.auto_synced ? `${timeText} (همگام‌سازی خودکار)` : timeText;
+    verifiedEl.textContent = payload.auto_synced ? `${timeText} (${_tx("Auto-synced", "همگام‌سازی خودکار")})` : timeText;
   }
 
   if (statsGrid) {
@@ -2189,30 +2434,40 @@ function renderTechTagUrls() {
     const urgentBtn = document.getElementById("btnCopyUrgentRedirect");
     const pendingBtn = document.getElementById("btnCopyPendingDelete");
     const htaccessBtn = document.getElementById("btnCopyHtaccessRules");
-    if (urgentBtn) urgentBtn.textContent = urgentRedirectCount > 0 ? `کپی ${formatNumber(urgentRedirectCount)} ریدایرکت فوری (۴۰۴)` : "بدون ۴۰۴ فوری";
-    if (pendingBtn) pendingBtn.textContent = pendingDeleteCount > 0 ? `کپی ${formatNumber(pendingDeleteCount)} تگ باقی‌مانده` : "تگ‌های حذفی پاک شدند (۰)";
-    if (htaccessBtn) htaccessBtn.textContent = `کپی ${formatNumber(redirectCount)} قانون ۳۰۱ (.htaccess)`;
+    if (urgentBtn) {
+      urgentBtn.textContent = urgentRedirectCount > 0
+        ? _tx("Copy {cnt} Urgent 301s (404)", "کپی {cnt} ریدایرکت فوری (۴۰۴)", { cnt: formatNumber(urgentRedirectCount) })
+        : _tx("0 Urgent 404s", "بدون ۴۰۴ فوری");
+    }
+    if (pendingBtn) {
+      pendingBtn.textContent = pendingDeleteCount > 0
+        ? _tx("Copy {cnt} Pending Tags", "کپی {cnt} تگ باقی‌مانده", { cnt: formatNumber(pendingDeleteCount) })
+        : _tx("All Pruned (0)", "تگ‌های حذفی پاک شدند (۰)");
+    }
+    if (htaccessBtn) {
+      htaccessBtn.textContent = _tx("Copy {cnt} .htaccess 301 Rules", "کپی {cnt} قانون ۳۰۱ (.htaccess)", { cnt: formatNumber(redirectCount) });
+    }
 
     statsGrid.innerHTML = `
       <div class="stat-card cs-kpi-card emerald">
-        <div class="stat-label">برچسب‌های حذف‌شده قطعی (۴۰۴)</div>
-        <div class="stat-value cs-num">${formatNumber(deletedCount)} <span class="cs-kpi-unit">برچسب</span></div>
-        <div class="stat-desc">پاسخ زنده ۴۰۴ از سرور تایید شد (پاکسازی وردپرس کامل است)</div>
+        <div class="stat-label">${escapeHtml(_tx("Confirmed Deleted Tags (404)", "برچسب‌های حذف‌شده قطعی (۴۰۴)"))}</div>
+        <div class="stat-value cs-num">${formatNumber(deletedCount)} <span class="cs-kpi-unit">${escapeHtml(_tx("tags", "برچسب"))}</span></div>
+        <div class="stat-desc">${escapeHtml(_tx("Live 404 verified from server (cleanup complete)", "پاسخ زنده ۴۰۴ از سرور تایید شد (پاکسازی کامل است)"))}</div>
       </div>
       <div class="stat-card cs-kpi-card">
-        <div class="stat-label">برچسب‌های هدف ریدایرکت ۳۰۱</div>
-        <div class="stat-value cs-num">${formatNumber(redirectCount)} <span class="cs-kpi-unit">برچسب</span></div>
-        <div class="stat-desc cs-num">${formatNumber(redirected301Count)} مورد ۳۰۱ فعال در سرور · ${formatNumber(redirectCount - redirected301Count)} مورد در انتظار اتصال</div>
+        <div class="stat-label">${escapeHtml(_tx("301 Redirect Target Tags", "برچسب‌های هدف ریدایرکت ۳۰۱"))}</div>
+        <div class="stat-value cs-num">${formatNumber(redirectCount)} <span class="cs-kpi-unit">${escapeHtml(_tx("tags", "برچسب"))}</span></div>
+        <div class="stat-desc cs-num">${escapeHtml(_tx("{active} active 301s · {wait} awaiting redirect", "{active} مورد ۳۰۱ فعال در سرور · {wait} مورد در انتظار اتصال", { active: formatNumber(redirected301Count), wait: formatNumber(redirectCount - redirected301Count) }))}</div>
       </div>
       <div class="stat-card cs-kpi-card ${urgentRedirectCount > 0 ? "amber" : "emerald"}">
-        <div class="stat-label">نیازمند ثبت ۳۰۱ فوری (۴۰۴ فعلی)</div>
-        <div class="stat-value cs-num">${formatNumber(urgentRedirectCount)} <span class="cs-kpi-unit">مورد</span></div>
-        <div class="stat-desc">${urgentRedirectCount > 0 ? "برچسب دارای تقاضای گوگل که با حذف در ۴۰۴ مانده و باید ۳۰۱ شود" : "تمام تگ‌های مهم به مقصد خود ریدایرکت ۳۰۱ شده‌اند"}</div>
+        <div class="stat-label">${escapeHtml(_tx("Urgent 301 Required (Live 404)", "نیازمند ثبت ۳۰۱ فوری (۴۰۴ فعلی)"))}</div>
+        <div class="stat-value cs-num">${formatNumber(urgentRedirectCount)} <span class="cs-kpi-unit">${escapeHtml(_tx("items", "مورد"))}</span></div>
+        <div class="stat-desc">${escapeHtml(urgentRedirectCount > 0 ? _tx("Tags with Google demand currently returning 404", "برچسب دارای تقاضای گوگل که با حذف در ۴۰۴ مانده و باید ۳۰۱ شود") : _tx("All high-equity tags are redirected (301)", "تمام تگ‌های مهم به مقصد خود ریدایرکت ۳۰۱ شده‌اند"))}</div>
       </div>
       <div class="stat-card cs-kpi-card ${pendingDeleteCount > 0 ? "rose" : "emerald"}">
-        <div class="stat-label">باقی‌مانده برای حذف در وردپرس</div>
-        <div class="stat-value cs-num">${formatNumber(pendingDeleteCount)} <span class="cs-kpi-unit">برچسب</span></div>
-        <div class="stat-desc">${pendingDeleteCount > 0 ? "برچسب‌های کم‌ارزش که هنوز در سرور ۲۰۰ می‌دهند" : "هیچ برچسب حذفی فعالی روی سایت باقی نمانده است"}</div>
+        <div class="stat-label">${escapeHtml(_tx("Remaining to Delete on Origin", "باقی‌مانده برای حذف"))}</div>
+        <div class="stat-value cs-num">${formatNumber(pendingDeleteCount)} <span class="cs-kpi-unit">${escapeHtml(_tx("tags", "برچسب"))}</span></div>
+        <div class="stat-desc">${escapeHtml(pendingDeleteCount > 0 ? _tx("Low-value tags still returning 200 OK", "برچسب‌های کم‌ارزش که هنوز در سرور ۲۰۰ می‌دهند") : _tx("No prune-target tags remain live", "هیچ برچسب حذفی فعالی روی سایت باقی نمانده است"))}</div>
       </div>
     `;
   }
@@ -2221,18 +2476,18 @@ function renderTechTagUrls() {
   if (summaryEl) {
     const filterVal = document.getElementById("tagUrlsActionFilter")?.value;
     if (filterVal === "pending_delete") {
-      summaryEl.textContent = `نمایش ${formatNumber(filtered.length)} برچسب باقی‌مانده برای حذف`;
+      summaryEl.textContent = _tx("Showing {cnt} tags remaining to delete", "نمایش {cnt} برچسب باقی‌مانده برای حذف", { cnt: formatNumber(filtered.length) });
     } else if (filterVal === "301_REDIRECT") {
-      summaryEl.textContent = `نمایش ${formatNumber(filtered.length)} برچسب واجد شرایط ریدایرکت ۳۰۱`;
+      summaryEl.textContent = _tx("Showing {cnt} tags eligible for 301 redirect", "نمایش {cnt} برچسب واجد شرایط ریدایرکت ۳۰۱", { cnt: formatNumber(filtered.length) });
     } else if (filterVal === "active_only") {
-      summaryEl.textContent = `نمایش ${formatNumber(filtered.length)} برچسب نیازمند ریدایرکت یا پیگیری (برچسب‌های حذف‌شده کم‌ارزش پنهان هستند)`;
+      summaryEl.textContent = _tx("Showing {cnt} tags needing redirect or review (pruned low-value tags hidden)", "نمایش {cnt} برچسب نیازمند ریدایرکت یا پیگیری (برچسب‌های حذف‌شده کم‌ارزش پنهان هستند)", { cnt: formatNumber(filtered.length) });
     } else {
-      summaryEl.textContent = `مجموع: ${formatNumber(payload.total_tags)} برچسب | نمایش فعلی: ${formatNumber(filtered.length)} مورد`;
+      summaryEl.textContent = _tx("Total: {tot} tags | Showing: {cnt}", "مجموع: {tot} برچسب | نمایش فعلی: {cnt} مورد", { tot: formatNumber(payload.total_tags), cnt: formatNumber(filtered.length) });
     }
   }
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="cs-empty-cell">موردی مطابق فیلتر انتخابی پیدا نشد.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="cs-empty-cell">${escapeHtml(_tx("No tags match the selected filter.", "موردی مطابق فیلتر انتخابی پیدا نشد."))}</td></tr>`;
     return;
   }
 
@@ -2245,53 +2500,53 @@ function renderTechTagUrls() {
 
     let liveServerBadge = "";
     if (state === "DELETED_SUCCESS" || (t.recommended_action === "REMOVE_410" && code === 404)) {
-      liveServerBadge = `<span class="cs-pill cs-tone-success cs-num">حذف‌شده قطعی (<bdi dir="ltr">404</bdi>)</span>`;
+      liveServerBadge = `<span class="cs-pill cs-tone-success cs-num">${escapeHtml(_tx("Deleted", "حذف‌شده قطعی"))} (<bdi dir="ltr">404</bdi>)</span>`;
     } else if (state === "STILL_EXISTS_NEEDS_DELETE") {
-      liveServerBadge = `<span class="cs-pill cs-tone-danger cs-num">باید حذف شود (<bdi dir="ltr">200</bdi>)</span>`;
+      liveServerBadge = `<span class="cs-pill cs-tone-danger cs-num">${escapeHtml(_tx("Needs Delete", "باید حذف شود"))} (<bdi dir="ltr">200</bdi>)</span>`;
     } else if (state === "REDIRECTED_301" || (t.recommended_action === "301_REDIRECT" && (code === 301 || code === 308))) {
-      liveServerBadge = `<span class="cs-pill cs-tone-success cs-num">ریدایرکت فعال (<bdi dir="ltr">${code || 301}</bdi>)</span>`;
+      liveServerBadge = `<span class="cs-pill cs-tone-success cs-num">${escapeHtml(_tx("Active 301", "ریدایرکت فعال"))} (<bdi dir="ltr">${code || 301}</bdi>)</span>`;
       if (t.redirect_location) {
         liveServerBadge += `<div class="cs-meta-sub tag-redir-loc"><bdi dir="ltr">${escapeHtml(decodeURIComponent(String(t.redirect_location)))}</bdi></div>`;
       }
     } else if (state === "DELETED_NEEDS_301" || (t.recommended_action === "301_REDIRECT" && (code === 404 || code === 410))) {
-      liveServerBadge = `<span class="cs-pill cs-tone-warning cs-num">حذف‌شده · نیازمند ۳۰۱ فوری (<bdi dir="ltr">${code || 404}</bdi>)</span>`;
+      liveServerBadge = `<span class="cs-pill cs-tone-warning cs-num">${escapeHtml(_tx("Deleted · Needs 301", "حذف‌شده · نیازمند ۳۰۱ فوری"))} (<bdi dir="ltr">${code || 404}</bdi>)</span>`;
     } else if (state === "WAITING_REDIRECT" || t.recommended_action === "301_REDIRECT") {
-      liveServerBadge = `<span class="cs-pill cs-tone-info cs-num">زنده · منتظر ریدایرکت (<bdi dir="ltr">${code || 200}</bdi>)</span>`;
+      liveServerBadge = `<span class="cs-pill cs-tone-info cs-num">${escapeHtml(_tx("Live · Pending 301", "زنده · منتظر ریدایرکت"))} (<bdi dir="ltr">${code || 200}</bdi>)</span>`;
     } else {
-      liveServerBadge = `<span class="cs-pill cs-tone-neutral cs-num">کد <bdi dir="ltr">${code || "-"}</bdi></span>`;
+      liveServerBadge = `<span class="cs-pill cs-tone-neutral cs-num">${escapeHtml(_tx("Code", "کد"))} <bdi dir="ltr">${code || "-"}</bdi></span>`;
     }
 
     let condBadge = "";
     const cleanRuleText = String(t.redirect_condition_rule || "").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u{27BF}]/gu, "").trim();
     if (t.recommended_action === "301_REDIRECT") {
       const tone = isRecent3m ? "warning" : "info";
-      const title = isRecent3m ? "تقاضای زنده ۳ ماه اخیر" : "اعتبار تاریخی (۱۶ ماهه)";
+      const title = isRecent3m ? _tx("Recent 3-Month Demand", "تقاضای زنده ۳ ماه اخیر") : _tx("16-Month Historical Equity", "اعتبار تاریخی (۱۶ ماهه)");
       condBadge = `
         <div class="tag-cond-box cs-tone-${tone}">
-          <strong>${title}</strong>
+          <strong>${escapeHtml(title)}</strong>
           <div class="cs-meta-sub">${escapeHtml(cleanRuleText)}</div>
         </div>
       `;
     } else {
-      condBadge = `<div class="tag-cond-box cs-tone-danger">نویز آماری گوگل: ۰ کلیک و ۰ کوئری رتبه‌دار</div>`;
+      condBadge = `<div class="tag-cond-box cs-tone-danger">${escapeHtml(_tx("Zero GSC clicks & zero ranking queries", "نویز آماری گوگل: ۰ کلیک و ۰ کوئری رتبه‌دار"))}</div>`;
     }
 
     let queriesHtml = "";
     if (t.top_queries_3m && t.top_queries_3m !== "-" && t.top_queries_3m !== "nan") {
       const q3mList = t.top_queries_3m.split(" | ");
-      queriesHtml += `<div class="tag-q-head cs-tone-warning">کوئری‌های ۳ ماه اخیر:</div>`;
+      queriesHtml += `<div class="tag-q-head cs-tone-warning">${escapeHtml(_tx("Last 3-month queries:", "کوئری‌های ۳ ماه اخیر:"))}</div>`;
       queriesHtml += q3mList.map(q => `<div class="tag-q-item">${escapeHtml(q)}</div>`).join("");
     }
     if (t.top_queries && t.top_queries !== "-" && t.top_queries !== "nan") {
       if (queriesHtml) {
-        queriesHtml += `<div class="cs-meta-sub">سایر کوئری‌های تاریخی: ${escapeHtml(t.top_queries.substring(0, 90))}...</div>`;
+        queriesHtml += `<div class="cs-meta-sub">${escapeHtml(_tx("Other historical queries:", "سایر کوئری‌های تاریخی:"))} ${escapeHtml(t.top_queries.substring(0, 90))}...</div>`;
       } else {
         const qList = t.top_queries.split(" | ");
         queriesHtml = qList.map(q => `<div class="tag-q-item cs-muted-note">${escapeHtml(q)}</div>`).join("");
       }
     }
     if (!queriesHtml) {
-      queriesHtml = `<span class="cs-muted-note">فاقد کوئری رتبه‌دار</span>`;
+      queriesHtml = `<span class="cs-muted-note">${escapeHtml(_tx("No ranking queries", "فاقد کوئری رتبه‌دار"))}</span>`;
     }
 
     const clicks = t.gsc_clicks || 0;
@@ -2300,15 +2555,15 @@ function renderTechTagUrls() {
     const imp3m = t.gsc_impressions_3m || 0;
     const perfHtml = `
       <div class="tag-perf-box cs-num">
-        <div class="cs-meta-sub">۳ ماه اخیر:</div>
-        <strong class="${c3m > 0 ? "cs-text-success" : (imp3m > 0 ? "cs-text-warning" : "cs-muted-note")}">${formatNumber(c3m)} کلیک</strong> | ${formatNumber(imp3m)} نمایش
+        <div class="cs-meta-sub">${escapeHtml(_tx("Last 3m:", "۳ ماه اخیر:"))}</div>
+        <strong class="${c3m > 0 ? "cs-text-success" : (imp3m > 0 ? "cs-text-warning" : "cs-muted-note")}">${formatNumber(c3m)} ${escapeHtml(_tx("clicks", "کلیک"))}</strong> | ${formatNumber(imp3m)} ${escapeHtml(_tx("impr.", "نمایش"))}
       </div>
-      <div class="cs-meta-sub cs-num">۱۶ ماه: ${formatNumber(clicks)} کلیک / ${formatNumber(imp)} نمایش</div>
+      <div class="cs-meta-sub cs-num">${escapeHtml(_tx("16m:", "۱۶ ماه:"))} ${formatNumber(clicks)} ${escapeHtml(_tx("clicks", "کلیک"))} / ${formatNumber(imp)} ${escapeHtml(_tx("impr.", "نمایش"))}</div>
     `;
 
     const actionBadge = t.recommended_action === "301_REDIRECT"
-      ? `<span class="cs-pill cs-tone-success">ریدایرکت ۳۰۱</span>`
-      : `<span class="cs-pill cs-tone-danger">حذف ۴۱۰</span>`;
+      ? `<span class="cs-pill cs-tone-success">${escapeHtml(_tx("301 Redirect", "ریدایرکت ۳۰۱"))}</span>`
+      : `<span class="cs-pill cs-tone-danger">${escapeHtml(_tx("410 Gone", "حذف ۴۱۰"))}</span>`;
 
     let targetHtml = "";
     if (t.recommended_action === "301_REDIRECT" && t.target_url) {
@@ -2321,7 +2576,7 @@ function renderTechTagUrls() {
         <div class="cs-meta-sub">${safeTargetTitle}</div>
       `;
     } else {
-      targetHtml = `<span class="cs-text-danger">حذف قطعی بدون ریدایرکت</span>`;
+      targetHtml = `<span class="cs-text-danger">${escapeHtml(_tx("Permanent removal (no redirect)", "حذف قطعی بدون ریدایرکت"))}</span>`;
     }
 
     return `
@@ -2331,7 +2586,7 @@ function renderTechTagUrls() {
           <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="cs-table-link">
             <bdi dir="ltr">${safeUrl}</bdi> ${_tagSvg("external")}
           </a>
-          <div class="cs-meta-sub cs-num">اسلاگ: <strong>${safeSlug}</strong> · ${formatNumber(t.inlinks || 0)} لینک ورودی</div>
+          <div class="cs-meta-sub cs-num">${escapeHtml(_tx("Slug:", "اسلاگ:"))} <strong>${safeSlug}</strong> · ${formatNumber(t.inlinks || 0)} ${escapeHtml(_tx("inlinks", "لینک ورودی"))}</div>
         </td>
         <td>${liveServerBadge}</td>
         <td>${condBadge}</td>
@@ -2377,7 +2632,7 @@ function bindTagUrlsControls() {
     urgentBtn.addEventListener("click", async () => {
       const payload = State.tagUrlsCache[State.activeTenant] || { tags: [] };
       const urgentItems = (payload.tags || []).filter(t => t.recommended_action === "301_REDIRECT" && t.live_status_code === 404 && t.target_url);
-      if (!urgentItems.length) return showToast("تمام ریدایرکت‌های ۳۰۱ متصل هستند و ریدایرکت فوری وجود ندارد.", "info");
+      if (!urgentItems.length) return showToast(_tx("All 301 redirects are already active; no urgent 404s.", "تمام ریدایرکت‌های ۳۰۱ متصل هستند و ریدایرکت فوری وجود ندارد."), "info");
 
       const rules = urgentItems.map(t => {
         try {
@@ -2390,9 +2645,9 @@ function bindTagUrlsControls() {
 
       try {
         await navigator.clipboard.writeText(rules);
-        showToast(`دستورات ریدایرکت فوری برای ${formatNumber(urgentItems.length)} برچسب کپی شد.`);
+        showToast(_tx("Copied urgent 301 rules for {cnt} tags.", "دستورات ریدایرکت فوری برای {cnt} برچسب کپی شد.", { cnt: formatNumber(urgentItems.length) }));
       } catch {
-        showToast("امکان دسترسی به کلیپ‌بورد نیست.", "warning");
+        showToast(_tx("Clipboard access unavailable.", "امکان دسترسی به کلیپ‌بورد نیست."), "warning");
       }
     });
   }
@@ -2402,14 +2657,14 @@ function bindTagUrlsControls() {
     pendingBtn.addEventListener("click", async () => {
       const payload = State.tagUrlsCache[State.activeTenant] || { tags: [] };
       const pendingItems = (payload.tags || []).filter(t => t.live_removal_status === "STILL_EXISTS_NEEDS_DELETE");
-      if (!pendingItems.length) return showToast("هیچ برچسب نویزی برای حذف باقی نمانده است.", "info");
+      if (!pendingItems.length) return showToast(_tx("No noisy tags left to delete.", "هیچ برچسب نویزی برای حذف باقی نمانده است."), "info");
 
       const urls = pendingItems.map(t => `${t.slug} -> ${t.url}`).join("\n");
       try {
         await navigator.clipboard.writeText(urls);
-        showToast(`آدرس ${formatNumber(pendingItems.length)} برچسب باقی‌مانده در کلیپ‌بورد کپی شد.`);
+        showToast(_tx("Copied {cnt} pending tag URLs.", "آدرس {cnt} برچسب باقی‌مانده در کلیپ‌بورد کپی شد.", { cnt: formatNumber(pendingItems.length) }));
       } catch {
-        showToast("امکان دسترسی به کلیپ‌بورد نیست.", "warning");
+        showToast(_tx("Clipboard access unavailable.", "امکان دسترسی به کلیپ‌بورد نیست."), "warning");
       }
     });
   }
@@ -2418,12 +2673,12 @@ function bindTagUrlsControls() {
     copyBtn.dataset.bound = "true";
     copyBtn.addEventListener("click", async () => {
       const urls = getFilteredTagUrls().map(t => t.url).join("\n");
-      if (!urls) return showToast("آدرسی برای کپی وجود ندارد.", "warning");
+      if (!urls) return showToast(_tx("No URLs to copy.", "آدرسی برای کپی وجود ندارد."), "warning");
       try {
         await navigator.clipboard.writeText(urls);
-        showToast(`${formatNumber(getFilteredTagUrls().length)} آدرس در کلیپ‌بورد کپی شد.`);
+        showToast(_tx("Copied {cnt} URLs to clipboard.", "{cnt} آدرس در کلیپ‌بورد کپی شد.", { cnt: formatNumber(getFilteredTagUrls().length) }));
       } catch {
-        showToast("امکان دسترسی به کلیپ‌بورد در این مرورگر نیست.", "warning");
+        showToast(_tx("Clipboard access unavailable in this browser.", "امکان دسترسی به کلیپ‌بورد در این مرورگر نیست."), "warning");
       }
     });
   }
@@ -2432,7 +2687,7 @@ function bindTagUrlsControls() {
     htaccessBtn.dataset.bound = "true";
     htaccessBtn.addEventListener("click", async () => {
       const items = (State.tagUrlsCache[State.activeTenant]?.tags || []).filter(t => t.recommended_action === "301_REDIRECT" && t.target_url);
-      if (!items.length) return showToast("هیچ ریدایرکت ۳۰۱ وجود ندارد.", "warning");
+      if (!items.length) return showToast(_tx("No 301 redirects to export.", "هیچ ریدایرکت ۳۰۱ وجود ندارد."), "warning");
 
       const rules = items.map(t => {
         try {
@@ -2445,9 +2700,9 @@ function bindTagUrlsControls() {
 
       try {
         await navigator.clipboard.writeText(rules);
-        showToast(`دستورات ریدایرکت ۳۰۱ برای ${formatNumber(items.length)} برچسب واجد شرایط کپی شد.`);
+        showToast(_tx("Copied .htaccess 301 rules for {cnt} tags.", "دستورات ریدایرکت ۳۰۱ برای {cnt} برچسب واجد شرایط کپی شد.", { cnt: formatNumber(items.length) }));
       } catch {
-        showToast("امکان دسترسی به کلیپ‌بورد در این مرورگر نیست.", "warning");
+        showToast(_tx("Clipboard access unavailable in this browser.", "امکان دسترسی به کلیپ‌بورد در این مرورگر نیست."), "warning");
       }
     });
   }
@@ -2456,24 +2711,24 @@ function bindTagUrlsControls() {
     csvBtn.dataset.bound = "true";
     csvBtn.addEventListener("click", () => {
       const items = getFilteredTagUrls();
-      if (!items.length) return showToast("داده‌ای برای دانلود وجود ندارد.", "warning");
+      if (!items.length) return showToast(_tx("No data to download.", "داده‌ای برای دانلود وجود ندارد."), "warning");
       const header = [
-        "ردیف",
-        "آدرس تگ (URL)",
-        "اسلاگ",
-        "نوع",
-        "وضعیت زنده سرور",
-        "کد وضعیت زنده",
-        "وضعیت ایندکس گوگل",
-        "وضعیت پوشش (Coverage)",
-        "کلیک سرچ کنسول",
-        "ایمپرشن سرچ کنسول",
-        "تعداد کوئری‌ها",
-        "برترین کوئری‌ها",
-        "تصمیم نهایی (Action)",
-        "صفحه مقصد پیشنهادی",
-        "عنوان صفحه مقصد",
-        "منطق انتخاب و تحلیل"
+        _tx("Row", "ردیف"),
+        _tx("Tag URL", "آدرس تگ (URL)"),
+        _tx("Slug", "اسلاگ"),
+        _tx("Type", "نوع"),
+        _tx("Live Server Status", "وضعیت زنده سرور"),
+        _tx("HTTP Code", "کد وضعیت زنده"),
+        _tx("Google Index Status", "وضعیت ایندکس گوگل"),
+        _tx("Coverage", "وضعیت پوشش (Coverage)"),
+        _tx("GSC Clicks", "کلیک سرچ کنسول"),
+        _tx("GSC Impressions", "ایمپرشن سرچ کنسول"),
+        _tx("Query Count", "تعداد کوئری‌ها"),
+        _tx("Top Queries", "برترین کوئری‌ها"),
+        _tx("Recommended Action", "تصمیم نهایی (Action)"),
+        _tx("Target URL", "صفحه مقصد پیشنهادی"),
+        _tx("Target Title", "عنوان صفحه مقصد"),
+        _tx("Rationale", "منطق انتخاب و تحلیل")
       ];
       const csvRows = [header.join(",")].concat(
         items.map((t, i) => [
@@ -2506,10 +2761,11 @@ function bindTagUrlsControls() {
 }
 
 async function loadTechTagUrls() {
+  if (!State.activeTenant) return;
   const tbody = document.getElementById("techTagUrlsTableBody");
   const summaryEl = document.getElementById("tagUrlsSummaryText");
   try {
-    const resTags = await fetch(`/api/v1/projects/${State.activeTenant}/technical/tags`, { cache: "no-store" });
+    const resTags = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/technical/tags`, { cache: "no-store" });
     if (!resTags.ok) throw new Error(`HTTP ${resTags.status}`);
     const tagsData = await resTags.json();
     State.tagUrlsCache[State.activeTenant] = tagsData;
@@ -2520,17 +2776,17 @@ async function loadTechTagUrls() {
       syncBtn.addEventListener("click", async () => {
         syncBtn.disabled = true;
         const origHtml = syncBtn.innerHTML;
-        syncBtn.innerHTML = `${_tagSvg("sync")} <span>در حال بررسی زنده...</span>`;
+        syncBtn.innerHTML = `${_tagSvg("sync")} <span>${escapeHtml(_tx("Checking live...", "در حال بررسی زنده..."))}</span>`;
         try {
-          const r = await fetch(`/api/v1/projects/${State.activeTenant}/technical/tags/sync?force=true`, { method: "POST" });
+          const r = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/technical/tags/sync?force=true`, { method: "POST" });
           const d = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
           const chg = d.sync_result?.changed_count ?? 0;
-          showToast(`وضعیت ${formatNumber(d.sync_result?.checked_count || 0)} برچسب از سرور زنده بررسی شد (${formatNumber(chg)} تغییر وضعیت).`, "success");
+          showToast(_tx("Checked {cnt} tags live ({chg} status changes).", "وضعیت {cnt} برچسب از سرور زنده بررسی شد ({chg} تغییر وضعیت).", { cnt: formatNumber(d.sync_result?.checked_count || 0), chg: formatNumber(chg) }), "success");
           await loadTechTagUrls();
           if (window.CrawlStudio?.refreshFreshness) window.CrawlStudio.refreshFreshness();
         } catch (err) {
-          showToast(`خطا در بروزرسانی زنده تگ‌ها: ${err.message}`, "error");
+          showToast(_tx("Live tag sync error: {msg}", "خطا در بروزرسانی زنده تگ‌ها: {msg}", { msg: err.message }), "error");
         } finally {
           syncBtn.disabled = false;
           syncBtn.innerHTML = origHtml;
@@ -2540,8 +2796,8 @@ async function loadTechTagUrls() {
     renderTechTagUrls();
   } catch (err) {
     console.error("Error loading tag URLs:", err);
-    if (summaryEl) summaryEl.textContent = "خطا در دریافت لیست آدرس‌های /tag/.";
-    if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="cs-empty-cell cs-text-danger">خطا در بارگذاری آدرس‌های /tag/: ${escapeHtml(err.message)}</td></tr>`;
+    if (summaryEl) summaryEl.textContent = _tx("Failed to fetch /tag/ URLs list.", "خطا در دریافت لیست آدرس‌های /tag/.");
+    if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="cs-empty-cell cs-text-danger">${escapeHtml(_tx("Error loading /tag/ URLs: {msg}", "خطا در بارگذاری آدرس‌های /tag/: {msg}", { msg: err.message }))}</td></tr>`;
   }
 }
 window.loadTechTagUrls = loadTechTagUrls;
@@ -2554,28 +2810,30 @@ async function loadTechnical() {
 
 // 6. COMPETITORS LOADER
 async function loadCompetitors() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/competitors`);
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/competitors`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const tbody = document.getElementById("competitorsTableBody");
+    if (!tbody) return;
     const comps = data.competitors || [];
 
     if (comps.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">اطلاعات رقبایی ثبت نشده است.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">${escapeHtml(_tx("No competitors recorded for this project.", "اطلاعات رقبایی ثبت نشده است."))}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = comps.map(c => `
       <tr>
-        <td><strong>${c.competitor_name}</strong></td>
-        <td><a href="https://${c.domain}" target="_blank" style="color:var(--accent-blue); text-decoration:none;">${c.domain}</a></td>
-        <td><span class="badge-intent">${c.type}</span></td>
-        <td>${c.geographic_scope || "سراسری"}</td>
-        <td style="font-size:0.8rem; color:var(--text-muted);">${c.content_strengths || "-"}</td>
-        <td style="font-size:0.8rem; color:var(--accent-rose);">${c.content_gaps || "-"}</td>
-        <td style="font-size:0.8rem; color:var(--accent-emerald); font-weight:600;">${c.opportunity || "-"}</td>
+        <td><strong>${escapeHtml(c.competitor_name)}</strong></td>
+        <td><a href="https://${escapeHtml(c.domain)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-blue); text-decoration:none;"><bdi dir="ltr">${escapeHtml(c.domain)}</bdi></a></td>
+        <td><span class="badge-intent">${escapeHtml(c.type)}</span></td>
+        <td>${escapeHtml(c.geographic_scope || _tx("National", "سراسری"))}</td>
+        <td style="font-size:0.8rem; color:var(--text-muted);">${escapeHtml(c.content_strengths || "-")}</td>
+        <td style="font-size:0.8rem; color:var(--accent-rose);">${escapeHtml(c.content_gaps || "-")}</td>
+        <td style="font-size:0.8rem; color:var(--accent-emerald); font-weight:600;">${escapeHtml(c.opportunity || "-")}</td>
       </tr>
     `).join("");
   } catch (err) {
@@ -2584,25 +2842,26 @@ async function loadCompetitors() {
 }
 
 async function runBM25Analysis() {
+  if (!State.activeTenant) return;
   const kw = document.getElementById("bm25KeywordInput").value.trim();
   if (!kw) {
-    showToast("لطفاً عبارت کلیدی مورد نظر را وارد کنید.", "error");
+    showToast(_tx("Please enter a target keyword.", "لطفاً عبارت کلیدی مورد نظر را وارد کنید."), "error");
     return;
   }
 
   const container = document.getElementById("bm25ResultsContainer");
   container.style.display = "block";
-  container.innerHTML = `<p style="color:var(--text-muted);">در حال خزش صفحات رقبای اول با Trafilatura و استخراج واژگان BM25s...</p>`;
+  container.innerHTML = `<p style="color:var(--text-muted);">${escapeHtml(_tx("Crawling top competitor pages with Trafilatura and extracting BM25s terms...", "در حال خزش صفحات رقبای اول با Trafilatura و استخراج واژگان BM25s..."))}</p>`;
 
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/competitors/analyze-keyword`, {
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/competitors/analyze-keyword`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ keyword: kw })
     });
     const data = await res.json();
     if (data.status !== "SUCCESS") {
-      container.innerHTML = `<p style="color:var(--accent-rose);">خطا در تولید بریف رقبایی.</p>`;
+      container.innerHTML = `<p style="color:var(--accent-rose);">${escapeHtml(_tx("Failed to generate competitor brief.", "خطا در تولید بریف رقبایی."))}</p>`;
       return;
     }
 
@@ -2611,83 +2870,86 @@ async function runBM25Analysis() {
     const headings = b.competitor_headings_analyzed || b.recommended_h2_sections || [];
 
     container.innerHTML = `
-      <div style="background:rgba(0,0,0,0.25); border:1px solid var(--border-color); border-radius:8px; padding:16px;">
+      <div style="background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px; padding:16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-color); padding-bottom:10px;">
           <div>
-            <strong style="font-size:1.05rem; color:#fff;">بریف تحلیلی برای: ${b.target_keyword}</strong>
-            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">قصد: ${b.search_intent} | طول کلمات پیشنهادی: ${b.recommended_word_count || "۱۵۰۰ - ۲۵۰۰ کلمه"}</div>
+            <strong style="font-size:1.05rem; color:var(--text-main);">${escapeHtml(_tx("Competitor Brief for:", "بریف تحلیلی برای:"))} ${escapeHtml(b.target_keyword)}</strong>
+            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">${escapeHtml(_tx("Intent:", "قصد:"))} ${escapeHtml(b.search_intent)} | ${escapeHtml(_tx("Suggested word count:", "طول کلمات پیشنهادی:"))} ${escapeHtml(b.recommended_word_count || _tx("1,500 – 2,500 words", "۱۵۰۰ - ۲۵۰۰ کلمه"))}</div>
           </div>
           <div>${getProvenanceHtml(b.data_provenance)}</div>
         </div>
 
         <div style="margin-top:14px;">
-          <h4 style="font-size:0.9rem; color:#60a5fa; margin-bottom:8px;">۳۰ عبارت و انتیتی اجباری محتوا (BM25s Required Entities):</h4>
+          <h4 style="font-size:0.9rem; color:var(--accent-primary); margin-bottom:8px;">${escapeHtml(_tx("Required Topical Entities & Phrases (BM25s):", "۳۰ عبارت و انتیتی اجباری محتوا (BM25s Required Entities):"))}</h4>
           <div style="display:flex; flex-wrap:wrap; gap:6px;">
             ${terms.length > 0 
-              ? terms.map(t => `<span style="background:rgba(59,130,246,0.15); color:#93c5fd; padding:3px 8px; border-radius:4px; font-size:0.75rem;">${t}</span>`).join("")
-              : '<span style="color:var(--text-muted); font-size:0.8rem;">عبارتی استخراج نشد.</span>'
+              ? terms.map(t => `<span style="background:var(--accent-primary-soft); color:var(--accent-primary); padding:3px 8px; border-radius:4px; font-size:0.75rem;">${escapeHtml(t)}</span>`).join("")
+              : `<span style="color:var(--text-muted); font-size:0.8rem;">${escapeHtml(_tx("No terms extracted.", "عبارتی استخراج نشد."))}</span>`
             }
           </div>
         </div>
 
         <div style="margin-top:14px;">
-          <h4 style="font-size:0.9rem; color:#34d399; margin-bottom:8px;">هدینگ‌های استخراج‌شده از ۱۰ رقیب اول (H2/H3):</h4>
-          <ul style="padding-right:20px; font-size:0.82rem; color:var(--text-main);">
+          <h4 style="font-size:0.9rem; color:var(--accent-emerald); margin-bottom:8px;">${escapeHtml(_tx("Headings Extracted from Top 10 Competitors (H2/H3):", "هدینگ‌های استخراج‌شده از ۱۰ رقیب اول (H2/H3):"))}</h4>
+          <ul style="padding-inline-start:20px; font-size:0.82rem; color:var(--text-main);">
             ${headings.length > 0 
-              ? headings.slice(0, 10).map(h => `<li style="margin-bottom:4px;">${h}</li>`).join("")
-              : '<li style="color:var(--text-muted);">هدینگی یافت نشد.</li>'
+              ? headings.slice(0, 10).map(h => `<li style="margin-bottom:4px;">${escapeHtml(h)}</li>`).join("")
+              : `<li style="color:var(--text-muted);">${escapeHtml(_tx("No headings extracted.", "هدینگی یافت نشد."))}</li>`
             }
           </ul>
         </div>
       </div>
     `;
 
-    showToast("بریف محتوایی با موفقیت تولید و تحلیل شد.");
+    showToast(_tx("Competitor brief generated successfully.", "بریف محتوایی با موفقیت تولید و تحلیل شد."));
   } catch (err) {
-    container.innerHTML = `<p style="color:var(--accent-rose);">خطای شبکه در ارتباط با سرور.</p>`;
+    container.innerHTML = `<p style="color:var(--accent-rose);">${escapeHtml(_tx("Network error connecting to server.", "خطای شبکه در ارتباط با سرور."))}</p>`;
   }
 }
 
 // 7. WORKFLOWS LOADER
 async function loadWorkflows() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/workflows`);
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/workflows`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const dagContainer = document.getElementById("workflowsDagContainer");
     const stages = data.dag_stages || [];
 
-    dagContainer.innerHTML = stages.map(s => `
-      <div style="display:flex; align-items:center; justify-content:space-between; background:rgba(0,0,0,0.2); padding:14px 18px; border-radius:8px; border:1px solid var(--border-color);">
-        <div style="display:flex; align-items:center; gap:16px;">
-          <div style="width:36px; height:36px; border-radius:50%; background:${s.status === "COMPLETED" ? "var(--accent-emerald)" : "var(--border-color)"}; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:0.85rem;">
-            ${s.status === "COMPLETED" ? "✓" : s.stage_id.replace("WF-", "")}
+    if (dagContainer) {
+      dagContainer.innerHTML = stages.map(s => `
+        <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-subtle); padding:14px 18px; border-radius:8px; border:1px solid var(--border-color);">
+          <div style="display:flex; align-items:center; gap:16px;">
+            <div style="width:36px; height:36px; border-radius:50%; background:${s.status === "COMPLETED" ? "var(--accent-emerald)" : "var(--border-color)"}; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:0.85rem;">
+              ${s.status === "COMPLETED" ? "✓" : escapeHtml(s.stage_id.replace("WF-", ""))}
+            </div>
+            <div>
+              <strong style="color:var(--text-main); font-size:0.95rem;">${escapeHtml(s.stage_id)}: ${escapeHtml(s.name)}</strong>
+              <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">${escapeHtml(s.description)}</div>
+            </div>
           </div>
-          <div>
-            <strong style="color:#fff; font-size:0.95rem;">${s.stage_id}: ${s.name}</strong>
-            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">${s.description}</div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            ${getBadgeHtml(s.status)}
+            <button class="btn btn-secondary btn-sm" onclick="retryStage('${escapeHtml(s.stage_id)}')">${escapeHtml(_tx("Re-run", "اجرای مجدد (Re-run)"))}</button>
           </div>
         </div>
-        <div style="display:flex; align-items:center; gap:12px;">
-          ${getBadgeHtml(s.status)}
-          <button class="btn btn-secondary btn-sm" onclick="retryStage('${s.stage_id}')">اجرای مجدد (Re-run)</button>
-        </div>
-      </div>
-    `).join("");
+      `).join("");
+    }
 
-    // Recent Runs
     const tbody = document.getElementById("workflowsRunsTableBody");
     const runs = data.recent_runs || [];
+    if (!tbody) return;
 
     if (runs.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">تاریخچه اجرایی ثبت نشده است.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">${escapeHtml(_tx("No workflow runs recorded yet.", "تاریخچه اجرایی ثبت نشده است."))}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = runs.map(r => `
       <tr>
-        <td><code>${r.run_id}</code></td>
+        <td><code>${escapeHtml(r.run_id)}</code></td>
         <td>${getBadgeHtml(r.status)}</td>
         <td>${formatNumber(r.summary?.total_tasks || 0)}</td>
         <td>${formatNumber(r.summary?.executed || 0)}</td>
@@ -2702,28 +2964,34 @@ async function loadWorkflows() {
 }
 
 window.retryStage = async function(stageId) {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/workflows/retry-stage`, {
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/workflows/retry-stage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ stage_id: stageId })
     });
     const data = await res.json();
     if (res.ok) {
-      showToast(data.message || `مرحله ${stageId} در صف اجرای مجدد قرار گرفت.`);
+      showToast(data.message || _tx("Stage {id} queued for re-run.", "مرحله {id} در صف اجرای مجدد قرار گرفت.", { id: stageId }));
       loadWorkflows();
     } else {
-      showToast("خطا در درخواست اجرای مجدد.", "error");
+      showToast(_tx("Failed to request stage re-run.", "خطا در درخواست اجرای مجدد."), "error");
     }
   } catch (err) {
-    showToast("خطای شبکه.", "error");
+    showToast(_tx("Network error.", "خطای شبکه."), "error");
   }
 };
 
 // 8. REPORTS LOADER
 async function loadReports() {
+  if (!State.activeTenant) {
+    State.reportsCache = [];
+    renderReportsTable();
+    return;
+  }
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/reports`);
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
     State.reportsCache = data.reports || [];
@@ -2736,6 +3004,25 @@ async function loadReports() {
 function renderReportsTable() {
   const tbody = document.getElementById("reportsTableBody");
   if (!tbody) return;
+
+  // Toggle featured monthly report panel only if monthly report exists for the active project
+  const monthlyPanel = document.getElementById("monthlyReportPanel");
+  const btnMonthlyHtml = document.getElementById("btnDownloadMonthlyHtml");
+  const btnMonthlyMd = document.getElementById("btnDownloadMonthlyMd");
+  const hasMonthlyHtml = (State.reportsCache || []).some(r => r.filename === "monthly_seo_report.html");
+  const hasMonthlyMd = (State.reportsCache || []).some(r => r.filename === "monthly_seo_report.md");
+  if (monthlyPanel) {
+    monthlyPanel.style.display = (hasMonthlyHtml || hasMonthlyMd) ? "block" : "none";
+  }
+  if (btnMonthlyHtml && State.activeTenant) {
+    btnMonthlyHtml.href = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports/download?filename=monthly_seo_report.html`;
+    btnMonthlyHtml.style.display = hasMonthlyHtml ? "inline-flex" : "none";
+  }
+  if (btnMonthlyMd && State.activeTenant) {
+    btnMonthlyMd.href = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports/download?filename=monthly_seo_report.md`;
+    btnMonthlyMd.style.display = hasMonthlyMd ? "inline-flex" : "none";
+  }
+
   const f = (State.activeReportFilter || "ALL").toUpperCase();
   const reports = (State.reportsCache || []).filter(r => {
     const ext = (r.extension || "").toLowerCase();
@@ -2746,7 +3033,7 @@ function renderReportsTable() {
   });
 
   if (reports.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted);">فایلی با این فیلتر یافت نشد.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted);">${escapeHtml(_tx("No report files match this filter.", "فایلی با این فیلتر یافت نشد."))}</td></tr>`;
     return;
   }
 
@@ -2754,20 +3041,20 @@ function renderReportsTable() {
     const isMonthly = r.filename.toLowerCase().includes("monthly");
     const isHtml = r.extension === ".html";
     const isPreviewable = [".md", ".txt", ".json", ".csv"].includes((r.extension || "").toLowerCase());
-    const downloadUrl = `/api/v1/projects/${State.activeTenant}/reports/download?filename=${encodeURIComponent(r.filename)}`;
-    const badge = isMonthly ? `<span class="badge-status active" style="margin-inline-start:6px;">گزارش ماهانه</span>` : "";
+    const downloadUrl = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports/download?filename=${encodeURIComponent(r.filename)}`;
+    const badge = isMonthly ? `<span class="badge-status active" style="margin-inline-start:6px;">${escapeHtml(_tx("Monthly Report", "گزارش ماهانه"))}</span>` : "";
 
     return `
       <tr>
         <td><strong><bdi dir="ltr">${escapeHtml(r.filename)}</bdi></strong>${badge}</td>
-        <td><code>${r.extension}</code></td>
+        <td><code>${escapeHtml(r.extension)}</code></td>
         <td>${formatNumber(Math.max(1, Math.round(r.size_bytes / 1024)))} KB</td>
         <td>${formatDate(r.modified_at)}</td>
         <td>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            ${isPreviewable ? `<button type="button" class="btn btn-secondary btn-xs" onclick="viewReport('${escapeHtml(r.filename)}')">مشاهده</button>` : ""}
-            <a class="btn btn-primary btn-xs" href="${downloadUrl}" download>دانلود</a>
-            ${isHtml ? `<a class="btn btn-secondary btn-xs" href="${downloadUrl}" target="_blank">باز کردن</a>` : ""}
+            ${isPreviewable ? `<button type="button" class="btn btn-secondary btn-xs" onclick="viewReport('${escapeHtml(r.filename)}')">${escapeHtml(_tx("View", "مشاهده"))}</button>` : ""}
+            <a class="btn btn-primary btn-xs" href="${downloadUrl}" download>${escapeHtml(_tx("Download", "دانلود"))}</a>
+            ${isHtml ? `<a class="btn btn-secondary btn-xs" href="${downloadUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(_tx("Open", "باز کردن"))}</a>` : ""}
           </div>
         </td>
       </tr>
@@ -2777,21 +3064,20 @@ function renderReportsTable() {
 
 window.viewReport = async function(filename) {
   openModal("reportViewerModal");
-  document.getElementById("reportViewerTitle").textContent = `مشاهده سند: ${filename}`;
+  document.getElementById("reportViewerTitle").textContent = _tx("View Report: {fn}", "مشاهده سند: {fn}", { fn: filename });
   const container = document.getElementById("reportViewerContent");
-  container.innerHTML = `<p style="color:var(--text-muted);">در حال دریافت محتوای سند...</p>`;
+  container.innerHTML = `<p style="color:var(--text-muted);">${escapeHtml(_tx("Loading document contents...", "در حال دریافت محتوای سند..."))}</p>`;
 
   const modalDownloadBtn = document.getElementById("btnDownloadReportModal");
   if (modalDownloadBtn) {
-    modalDownloadBtn.href = `/api/v1/projects/${State.activeTenant}/reports/download?filename=${encodeURIComponent(filename)}`;
+    modalDownloadBtn.href = `/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports/download?filename=${encodeURIComponent(filename)}`;
     modalDownloadBtn.setAttribute("download", filename);
   }
 
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/reports/view?filename=${encodeURIComponent(filename)}`);
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/reports/view?filename=${encodeURIComponent(filename)}`);
     const data = await res.json();
     if (res.ok) {
-      // Basic markdown formatting
       const raw = data.content || "";
       const escaped = raw
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -2802,65 +3088,70 @@ window.viewReport = async function(filename) {
         .replace(/\n/gim, '<br>');
       container.innerHTML = `<div style="max-height:600px; overflow-y:auto; line-height:1.8;">${escaped}</div>`;
     } else {
-      container.innerHTML = `<p style="color:var(--accent-rose);">${data.detail || "خطا در خواندن گزارش."}</p>`;
+      container.innerHTML = `<p style="color:var(--accent-rose);">${escapeHtml(data.detail || _tx("Failed to read report.", "خطا در خواندن گزارش."))}</p>`;
     }
   } catch (err) {
-    container.innerHTML = `<p style="color:var(--accent-rose);">خطای شبکه در دریافت سند.</p>`;
+    container.innerHTML = `<p style="color:var(--accent-rose);">${escapeHtml(_tx("Network error loading document.", "خطای شبکه در دریافت سند."))}</p>`;
   }
 };
 
 // 9. APPROVALS LOADER
 async function loadAIOperations() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/ai-operations?tenant_slug=${State.activeTenant}&limit=100`);
+    const res = await fetch(`/api/v1/ai-operations?tenant_slug=${encodeURIComponent(State.activeTenant)}&limit=100`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const sum = data.summary || {};
     const grid = document.getElementById("aiOpsStatsGrid");
-    grid.innerHTML = `
-      <div class="stat-card">
-        <div class="stat-label">کل عملیات و ابزارهای ثبت‌شده</div>
-        <div class="stat-value">${formatNumber(sum.total_logged_operations)}</div>
-        <div class="stat-desc">توسط Antigravity و سرور MCP</div>
-      </div>
-      <div class="stat-card emerald">
-        <div class="stat-label">عملیات موفق (SUCCESS)</div>
-        <div class="stat-value">${formatNumber(sum.successful_operations)}</div>
-        <div class="stat-desc">اجرای قطعی اسکریپت‌های پایتون</div>
-      </div>
-      <div class="stat-card rose">
-        <div class="stat-label">عملیات ناموفق / خطا</div>
-        <div class="stat-value">${formatNumber(sum.failed_operations)}</div>
-        <div class="stat-desc">نیازمند بازبینی اپراتور</div>
-      </div>
-      <div class="stat-card cyan">
-        <div class="stat-label">اصل معماری هوش مصنوعی</div>
-        <div class="stat-value" style="font-size:1.1rem; color:var(--accent-cyan);">Script-First, LLM-Second</div>
-        <div class="stat-desc">پرهیز کامل از شبیه‌سازی افکار ساختگی</div>
-      </div>
-    `;
+    if (grid) {
+      grid.innerHTML = `
+        <div class="stat-card">
+          <div class="stat-label">${_tx("Total Logged Operations & Tools", "کل عملیات و ابزارهای ثبت‌شده")}</div>
+          <div class="stat-value">${formatNumber(sum.total_logged_operations)}</div>
+          <div class="stat-desc">${_tx("Executed by agent & MCP server", "توسط ایجنت و سرور MCP")}</div>
+        </div>
+        <div class="stat-card emerald">
+          <div class="stat-label">${_tx("Successful Operations (SUCCESS)", "عملیات موفق (SUCCESS)")}</div>
+          <div class="stat-value">${formatNumber(sum.successful_operations)}</div>
+          <div class="stat-desc">${_tx("Deterministic Python script execution", "اجرای قطعی اسکریپت‌های پایتون")}</div>
+        </div>
+        <div class="stat-card rose">
+          <div class="stat-label">${_tx("Failed / Error Operations", "عملیات ناموفق / خطا")}</div>
+          <div class="stat-value">${formatNumber(sum.failed_operations)}</div>
+          <div class="stat-desc">${_tx("Requires operator review", "نیازمند بازبینی اپراتور")}</div>
+        </div>
+        <div class="stat-card cyan">
+          <div class="stat-label">${_tx("AI Architecture Principle", "اصل معماری هوش مصنوعی")}</div>
+          <div class="stat-value" style="font-size:1.1rem; color:var(--accent-cyan);">Script-First, LLM-Second</div>
+          <div class="stat-desc">${_tx("Zero fabricated reasoning or guesswork", "پرهیز کامل از شبیه‌سازی افکار ساختگی")}</div>
+        </div>
+      `;
+    }
 
     const tbody = document.getElementById("aiOpsTableBody");
     const ops = data.operations || [];
 
-    if (ops.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">رویدادی برای این پروژه ثبت نشده است.</td></tr>`;
-      return;
-    }
+    if (tbody) {
+      if (ops.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">${_tx("No events logged for this project.", "رویدادی برای این پروژه ثبت نشده است.")}</td></tr>`;
+        return;
+      }
 
-    tbody.innerHTML = ops.map(o => `
-      <tr>
-        <td>${formatDate(o.timestamp)}</td>
-        <td><code>${o.tenant_slug}</code></td>
-        <td><strong style="color:#c084fc;">${o.actor}</strong></td>
-        <td><strong style="color:#fff;">${o.action}</strong></td>
-        <td>${getBadgeHtml(o.status)}</td>
-        <td>
-          <pre style="background:#0b0f19; padding:4px 8px; border-radius:4px; font-size:0.72rem; max-width:320px; max-height:60px; overflow:auto; color:#93c5fd;">${JSON.stringify(o.details || {})}</pre>
-        </td>
-      </tr>
-    `).join("");
+      tbody.innerHTML = ops.map(o => `
+        <tr>
+          <td>${formatDate(o.timestamp)}</td>
+          <td><code>${escapeHtml(o.tenant_slug)}</code></td>
+          <td><strong style="color:#c084fc;">${escapeHtml(o.actor)}</strong></td>
+          <td><strong style="color:#fff;">${escapeHtml(o.action)}</strong></td>
+          <td>${getBadgeHtml(o.status)}</td>
+          <td>
+            <pre dir="ltr" style="background:#0b0f19; padding:4px 8px; border-radius:4px; font-size:0.72rem; max-width:320px; max-height:60px; overflow:auto; color:#93c5fd;">${escapeHtml(JSON.stringify(o.details || {}))}</pre>
+          </td>
+        </tr>
+      `).join("");
+    }
   } catch (err) {
     console.error("Error loading AI operations:", err);
   }
@@ -2868,33 +3159,36 @@ async function loadAIOperations() {
 
 // 11. LOGS & ACTIVITY LOADER
 async function loadLogs() {
+  if (!State.activeTenant) return;
   loadCommunications();
   loadChanges();
   loadAuditTrail();
 }
 
 async function loadCommunications() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/logs/communications?tenant_slug=${State.activeTenant}`);
+    const res = await fetch(`/api/v1/logs/communications?tenant_slug=${encodeURIComponent(State.activeTenant)}`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const tbody = document.getElementById("commsTableBody");
     const comms = data.communications || [];
+    if (!tbody) return;
 
     if (comms.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">هیچ جلسه‌ای برای این پروژه ثبت نشده است.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">${_tx("No meetings or logs recorded for this project.", "هیچ جلسه‌ای برای این پروژه ثبت نشده است.")}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = comms.map(c => `
       <tr>
-        <td>${c.date || "-"}</td>
-        <td><span class="badge-intent">${c.communication_type}</span></td>
-        <td><strong>${c.subject}</strong></td>
-        <td style="font-size:0.8rem; color:var(--text-main);">${c.summary || "-"}</td>
-        <td style="font-size:0.8rem; color:var(--accent-emerald); font-weight:600;">${c.decision || "-"}</td>
-        <td><code>${c.follow_up_task_id || "-"}</code></td>
+        <td>${escapeHtml(c.date || "-")}</td>
+        <td><span class="badge-intent">${escapeHtml(c.communication_type)}</span></td>
+        <td><strong>${escapeHtml(c.subject)}</strong></td>
+        <td style="font-size:0.8rem; color:var(--text-main);">${escapeHtml(c.summary || "-")}</td>
+        <td style="font-size:0.8rem; color:var(--accent-emerald); font-weight:600;">${escapeHtml(c.decision || "-")}</td>
+        <td><code>${escapeHtml(c.follow_up_task_id || "-")}</code></td>
       </tr>
     `).join("");
   } catch (err) {
@@ -2903,27 +3197,29 @@ async function loadCommunications() {
 }
 
 async function loadChanges() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/logs/changes?tenant_slug=${State.activeTenant}&limit=50`);
+    const res = await fetch(`/api/v1/logs/changes?tenant_slug=${encodeURIComponent(State.activeTenant)}&limit=50`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const tbody = document.getElementById("changesTableBody");
     const changes = data.changes || [];
+    if (!tbody) return;
 
     if (changes.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">تغییری ثبت نشده است.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">${_tx("No changes recorded yet.", "تغییری ثبت نشده است.")}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = changes.map(ch => `
       <tr>
         <td>${formatDate(ch.created_at)}</td>
-        <td>${ch.object_type}</td>
-        <td><code>${ch.object_id}</code></td>
+        <td>${escapeHtml(ch.object_type)}</td>
+        <td><code>${escapeHtml(ch.object_id)}</code></td>
         <td>${getBadgeHtml(ch.change_type)}</td>
-        <td>${ch.actor || "OPERATOR"}</td>
-        <td style="font-size:0.8rem; color:var(--text-muted);">${ch.change_summary || "-"}</td>
+        <td>${escapeHtml(ch.actor || "OPERATOR")}</td>
+        <td style="font-size:0.8rem; color:var(--text-muted);">${escapeHtml(ch.change_summary || "-")}</td>
       </tr>
     `).join("");
   } catch (err) {
@@ -2932,26 +3228,28 @@ async function loadChanges() {
 }
 
 async function loadAuditTrail() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/logs/audit?tenant_slug=${State.activeTenant}&limit=50`);
+    const res = await fetch(`/api/v1/logs/audit?tenant_slug=${encodeURIComponent(State.activeTenant)}&limit=50`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const tbody = document.getElementById("auditTableBody");
     const logs = data.logs || [];
+    if (!tbody) return;
 
     if (logs.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted);">رویدادی ثبت نشده است.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted);">${_tx("No audit events recorded.", "رویدادی ثبت نشده است.")}</td></tr>`;
       return;
     }
 
     tbody.innerHTML = logs.map(l => `
       <tr>
         <td>${formatDate(l.timestamp)}</td>
-        <td><strong style="color:#60a5fa;">${l.actor}</strong></td>
-        <td><strong style="color:#fff;">${l.action}</strong></td>
+        <td><strong style="color:#60a5fa;">${escapeHtml(l.actor)}</strong></td>
+        <td><strong style="color:#fff;">${escapeHtml(l.action)}</strong></td>
         <td>${getBadgeHtml(l.status)}</td>
-        <td><code>${l.tenant_slug}</code></td>
+        <td><code>${escapeHtml(l.tenant_slug)}</code></td>
       </tr>
     `).join("");
   } catch (err) {
@@ -2960,6 +3258,10 @@ async function loadAuditTrail() {
 }
 
 async function submitNewCommunication() {
+  if (!State.activeTenant) {
+    showToast(_tx("Please select or create a project first.", "لطفاً ابتدا یک پروژه انتخاب یا ایجاد کنید."), "error");
+    return;
+  }
   const cType = document.getElementById("ncType").value;
   const subject = document.getElementById("ncSubject").value.trim();
   const summary = document.getElementById("ncSummary").value.trim();
@@ -2967,7 +3269,7 @@ async function submitNewCommunication() {
   const decision = document.getElementById("ncDecision").value.trim();
 
   if (!subject || !summary) {
-    showToast("لطفاً موضوع و خلاصه جلسه را وارد کنید.", "error");
+    showToast(_tx("Please enter both subject and summary.", "لطفاً موضوع و خلاصه جلسه را وارد کنید."), "error");
     return;
   }
 
@@ -2985,58 +3287,62 @@ async function submitNewCommunication() {
       })
     });
     if (res.ok) {
-      showToast("جلسه با موفقیت ثبت شد.");
+      showToast(_tx("Communication log saved.", "جلسه با موفقیت ثبت شد."));
       closeModal("newCommModal");
       loadCommunications();
     } else {
-      showToast("خطا در ثبت جلسه.", "error");
+      showToast(_tx("Failed to save communication log.", "خطا در ثبت جلسه."), "error");
     }
   } catch (err) {
-    showToast("خطای شبکه.", "error");
+    showToast(_tx("Network error.", "خطای شبکه."), "error");
   }
 }
 
 // 12. INTEGRATIONS LOADER
 async function loadIntegrations() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/integrations?tenant_slug=${State.activeTenant}`);
+    const res = await fetch(`/api/v1/integrations?tenant_slug=${encodeURIComponent(State.activeTenant)}`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     const ints = data.integrations || {};
     const grid = document.getElementById("integrationsGrid");
-    grid.innerHTML = `
-      <div class="stat-card emerald">
-        <div class="stat-label">Google Search Console</div>
-        <div class="stat-value" style="font-size:1.2rem; color:var(--accent-emerald);">${ints.google_search_console?.status}</div>
-        <div class="stat-desc">دسترسی امن فقط خواندنی | عدم دسترسی به حذف صفحات</div>
-      </div>
-      <div class="stat-card cyan">
-        <div class="stat-label">Google Drive Engine</div>
-        <div class="stat-value" style="font-size:1.2rem; color:var(--accent-cyan);">${ints.google_drive?.status}</div>
-        <div class="stat-desc">${formatNumber(ints.google_drive?.details?.registered_artifacts_count)} سند ثبت‌شده</div>
-      </div>
-      <div class="stat-card amber">
-        <div class="stat-label">SiteOne Crawler v2.5.1</div>
-        <div class="stat-value" style="font-size:1.2rem; color:#fff;">${ints.siteone_crawler?.installed ? "نصب شده" : "اختیاری (Native فعال است)"}</div>
-        <div class="stat-desc">موتور ثانویه خزش صفحات و رندرینگ</div>
-      </div>
-    `;
+    if (grid) {
+      grid.innerHTML = `
+        <div class="stat-card emerald">
+          <div class="stat-label">Google Search Console</div>
+          <div class="stat-value" style="font-size:1.2rem; color:var(--accent-emerald);">${escapeHtml(ints.google_search_console?.status || "-")}</div>
+          <div class="stat-desc">${_tx("Read-only secure access | No page deletion", "دسترسی امن فقط خواندنی | عدم دسترسی به حذف صفحات")}</div>
+        </div>
+        <div class="stat-card cyan">
+          <div class="stat-label">Google Drive Engine</div>
+          <div class="stat-value" style="font-size:1.2rem; color:var(--accent-cyan);">${escapeHtml(ints.google_drive?.status || "-")}</div>
+          <div class="stat-desc">${_tx("{n} registered artifacts", "{n} سند ثبت‌شده", { n: formatNumber(ints.google_drive?.details?.registered_artifacts_count || 0) })}</div>
+        </div>
+        <div class="stat-card amber">
+          <div class="stat-label">SiteOne Crawler</div>
+          <div class="stat-value" style="font-size:1.2rem; color:#fff;">${ints.siteone_crawler?.installed ? _tx("Installed", "نصب شده") : _tx("Optional (Native Active)", "اختیاری (Native فعال است)")}</div>
+          <div class="stat-desc">${_tx("Secondary page crawl & rendering engine", "موتور ثانویه خزش صفحات و رندرینگ")}</div>
+        </div>
+      `;
+    }
 
     // Quotas Table
     const tbody = document.getElementById("quotasTableBody");
     const provs = ints.quotas?.global_providers || {};
-
-    tbody.innerHTML = Object.entries(provs).map(([name, p]) => `
-      <tr>
-        <td><strong style="text-transform:uppercase;">${name}</strong></td>
-        <td>${formatNumber(p.daily_limit)}</td>
-        <td>${formatNumber(p.current_usage)}</td>
-        <td>${formatNumber(p.remaining_balance)}</td>
-        <td><strong style="color:${p.utilization_pct >= 80 ? "var(--accent-rose)" : "var(--accent-emerald)"};">${p.utilization_pct}%</strong></td>
-        <td>${p.is_near_limit ? '<span class="badge-status critical">هشدار سهمیه</span>' : '<span class="badge-status healthy">مجاز</span>'}</td>
-      </tr>
-    `).join("");
+    if (tbody) {
+      tbody.innerHTML = Object.entries(provs).map(([name, p]) => `
+        <tr>
+          <td><strong style="text-transform:uppercase;">${escapeHtml(name)}</strong></td>
+          <td>${formatNumber(p.daily_limit)}</td>
+          <td>${formatNumber(p.current_usage)}</td>
+          <td>${formatNumber(p.remaining_balance)}</td>
+          <td><strong style="color:${p.utilization_pct >= 80 ? "var(--accent-rose)" : "var(--accent-emerald)"};">${formatNumber(p.utilization_pct)}${_pctSym()}</strong></td>
+          <td>${p.is_near_limit ? `<span class="badge-status critical">${_tx("Quota Warning", "هشدار سهمیه")}</span>` : `<span class="badge-status healthy">${_tx("Allowed", "مجاز")}</span>`}</td>
+        </tr>
+      `).join("");
+    }
 
   } catch (err) {
     console.error("Error loading integrations:", err);
@@ -3045,8 +3351,9 @@ async function loadIntegrations() {
 
 // 13. SYSTEM HEALTH LOADER
 async function loadSystemHealth() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/system-health?tenant_slug=${State.activeTenant}`);
+    const res = await fetch(`/api/v1/system-health?tenant_slug=${encodeURIComponent(State.activeTenant)}`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
@@ -3054,62 +3361,70 @@ async function loadSystemHealth() {
     const tDb = data.tenant_database || {};
     const grid = document.getElementById("sysHealthStatsGrid");
 
-    grid.innerHTML = `
-      <div class="stat-card emerald">
-        <div class="stat-label">پایگاه داده اصلی (SQLite)</div>
-        <div class="stat-value" style="font-size:1.2rem; color:var(--accent-emerald);">مود ${gDb.journal_mode?.toUpperCase() || "WAL"}</div>
-        <div class="stat-desc">حجم دیتابیس: ${formatNumber(Math.round((gDb.size_bytes || 0) / 1024))} KB</div>
-      </div>
-      <div class="stat-card cyan">
-        <div class="stat-label">ابزارهای سرور MCP</div>
-        <div class="stat-value">${formatNumber(data.mcp_inventory?.total_tools_count)}</div>
-        <div class="stat-desc">در قالب ${data.mcp_inventory?.groups_count} گروه عملیاتی</div>
-      </div>
-      <div class="stat-card purple">
-        <div class="stat-label">انزوای امنیتی چندمستأجری</div>
-        <div class="stat-value" style="font-size:1.2rem; color:var(--accent-purple);">PathGuard فعال</div>
-        <div class="stat-desc">تضمین عدم دسترسی متقابل کلاینت‌ها</div>
-      </div>
-    `;
+    if (grid) {
+      grid.innerHTML = `
+        <div class="stat-card emerald">
+          <div class="stat-label">${_tx("Primary Database (SQLite)", "پایگاه داده اصلی (SQLite)")}</div>
+          <div class="stat-value" style="font-size:1.2rem; color:var(--accent-emerald);">${_tx("Mode {mode}", "مود {mode}", { mode: escapeHtml(gDb.journal_mode?.toUpperCase() || "WAL") })}</div>
+          <div class="stat-desc">${_tx("DB Size: {kb} KB", "حجم دیتابیس: {kb} KB", { kb: formatNumber(Math.round((gDb.size_bytes || 0) / 1024)) })}</div>
+        </div>
+        <div class="stat-card cyan">
+          <div class="stat-label">${_tx("MCP Server Tools", "ابزارهای سرور MCP")}</div>
+          <div class="stat-value">${formatNumber(data.mcp_inventory?.total_tools_count || 0)}</div>
+          <div class="stat-desc">${_tx("Across {n} operational groups", "در قالب {n} گروه عملیاتی", { n: formatNumber(data.mcp_inventory?.groups_count || 0) })}</div>
+        </div>
+        <div class="stat-card purple">
+          <div class="stat-label">${_tx("Multi-Tenant Isolation", "انزوای امنیتی چندمستأجری")}</div>
+          <div class="stat-value" style="font-size:1.2rem; color:var(--accent-purple);">${_tx("PathGuard Active", "PathGuard فعال")}</div>
+          <div class="stat-desc">${_tx("Zero cross-project path leakage", "تضمین عدم دسترسی متقابل پروژه‌ها")}</div>
+        </div>
+      `;
+    }
 
     // Global DB details
     const gContent = document.getElementById("sysGlobalDbContent");
     const gCounts = gDb.row_counts || {};
-    gContent.innerHTML = `
-      <div style="font-size:0.85rem; line-height:2;">
-        <div>تعداد جدول‌های دیتابیس: <strong>${gDb.tables_count || 0}</strong></div>
-        <div>کارفرمایان (Tenants): <strong>${formatNumber(gCounts.tenants)}</strong></div>
-        <div>پروژه‌ها (Projects): <strong>${formatNumber(gCounts.projects)}</strong></div>
-        <div>درخواست‌های تأیید (Approvals): <strong>${formatNumber(gCounts.approvals)}</strong></div>
-        <div>رویدادهای ممیزی (Audit Logs): <strong>${formatNumber(gCounts.audit_logs)}</strong></div>
-        <div>تراکنش‌های سهمیه (Quota Ledger): <strong>${formatNumber(gCounts.quota_ledger)}</strong></div>
-      </div>
-    `;
+    if (gContent) {
+      gContent.innerHTML = `
+        <div style="font-size:0.85rem; line-height:2;">
+          <div>${_tx("Database Tables", "تعداد جدول‌های دیتابیس")}: <strong>${formatNumber(gDb.tables_count || 0)}</strong></div>
+          <div>${_tx("Workspaces (Tenants)", "فضاهای کاری (Tenants)")}: <strong>${formatNumber(gCounts.tenants || 0)}</strong></div>
+          <div>${_tx("Projects", "پروژه‌ها (Projects)")}: <strong>${formatNumber(gCounts.projects || 0)}</strong></div>
+          <div>${_tx("Approvals", "درخواست‌های تأیید (Approvals)")}: <strong>${formatNumber(gCounts.approvals || 0)}</strong></div>
+          <div>${_tx("Audit Logs", "رویدادهای ممیزی (Audit Logs)")}: <strong>${formatNumber(gCounts.audit_logs || 0)}</strong></div>
+          <div>${_tx("Quota Ledger", "تراکنش‌های سهمیه (Quota Ledger)")}: <strong>${formatNumber(gCounts.quota_ledger || 0)}</strong></div>
+        </div>
+      `;
+    }
 
     // Tenant DB details
     const tContent = document.getElementById("sysTenantDbContent");
     const tCounts = tDb.row_counts || {};
-    tContent.innerHTML = `
-      <div style="font-size:0.85rem; line-height:2;">
-        <div>مسیر فایل: <code>${tDb.path || "-"}</code></div>
-        <div>کلمات در بانک (Keywords Bank): <strong>${formatNumber(tCounts.keywords_bank)}</strong></div>
-        <div>نگاشت کلمات به URLها (Mappings): <strong>${formatNumber(tCounts.keyword_mappings)}</strong></div>
-        <div>اقدامات و تسک‌های سئو (Tasks): <strong>${formatNumber(tCounts.seo_tasks)}</strong></div>
-        <div>اقلام محتوا (Content Items): <strong>${formatNumber(tCounts.content_items)}</strong></div>
-        <div>حجم دیتابیس مستأجر: <strong>${formatNumber(Math.round((tDb.size_bytes || 0) / 1024))} KB</strong></div>
-      </div>
-    `;
+    if (tContent) {
+      tContent.innerHTML = `
+        <div style="font-size:0.85rem; line-height:2;">
+          <div>${_tx("File Path", "مسیر فایل")}: <code dir="ltr">${escapeHtml(tDb.path || "-")}</code></div>
+          <div>${_tx("Keywords Bank", "کلمات در بانک (Keywords Bank)")}: <strong>${formatNumber(tCounts.keywords_bank || 0)}</strong></div>
+          <div>${_tx("URL Mappings", "نگاشت کلمات به URLها (Mappings)")}: <strong>${formatNumber(tCounts.keyword_mappings || 0)}</strong></div>
+          <div>${_tx("SEO Tasks", "اقدامات و تسک‌های سئو (Tasks)")}: <strong>${formatNumber(tCounts.seo_tasks || 0)}</strong></div>
+          <div>${_tx("Content Items", "اقلام محتوا (Content Items)")}: <strong>${formatNumber(tCounts.content_items || 0)}</strong></div>
+          <div>${_tx("Project DB Size", "حجم دیتابیس پروژه")}: <strong>${formatNumber(Math.round((tDb.size_bytes || 0) / 1024))} KB</strong></div>
+        </div>
+      `;
+    }
 
     // MCP Tools
     const tbody = document.getElementById("sysMcpTableBody");
     const groups = data.mcp_inventory?.groups || [];
-    tbody.innerHTML = groups.map(g => `
-      <tr>
-        <td><strong>${g.group}</strong></td>
-        <td><strong style="color:#60a5fa;">${g.tools_count} ابزار</strong></td>
-        <td>${getBadgeHtml(g.status)}</td>
-      </tr>
-    `).join("");
+    if (tbody) {
+      tbody.innerHTML = groups.map(g => `
+        <tr>
+          <td><strong>${escapeHtml(g.group)}</strong></td>
+          <td><strong style="color:#60a5fa;">${_tx("{n} tools", "{n} ابزار", { n: formatNumber(g.tools_count || 0) })}</strong></td>
+          <td>${getBadgeHtml(g.status)}</td>
+        </tr>
+      `).join("");
+    }
 
   } catch (err) {
     console.error("Error loading system health:", err);
@@ -3121,43 +3436,54 @@ async function loadSystemHealth() {
 // Workboard & Pipeline Implementation
 // ==========================================================================
 async function loadWorkboard() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/projects/${State.activeTenant}/workflows/workboard`);
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/workflows/workboard`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     // Progress pill
     const pill = document.getElementById("workboardSummaryPill");
-    if (pill) pill.textContent = `پیشرفت پایپ‌لاین: ${data.completion_percentage}% (${data.summary?.completed_count || 0} از ${data.total_tasks} تسک)`;
+    if (pill) {
+      pill.textContent = _tx(
+        "Pipeline Progress: {pct}% ({done} of {total} tasks)",
+        "پیشرفت پایپ‌لاین: {pct}٪ ({done} از {total} تسک)",
+        {
+          pct: formatNumber(data.completion_percentage || 0),
+          done: formatNumber(data.summary?.completed_count || 0),
+          total: formatNumber(data.total_tasks || 0),
+        }
+      );
+    }
 
     // Stats Grid
     const statsGrid = document.getElementById("workboardStatsGrid");
     if (statsGrid) {
       statsGrid.innerHTML = `
         <div class="stat-card">
-          <div class="stat-header"><span class="stat-title">کل تسک‌های پروژه</span><span class="stat-icon">📋</span></div>
-          <div class="stat-value">${formatNumber(data.total_tasks)}</div>
-          <div class="stat-meta">وظایف ساختاریافته در دیتابیس</div>
+          <div class="stat-header"><span class="stat-title">${_tx("Total Tasks", "کل تسک‌های پروژه")}</span><span class="stat-icon">📋</span></div>
+          <div class="stat-value">${formatNumber(data.total_tasks || 0)}</div>
+          <div class="stat-meta">${_tx("Structured tasks in database", "وظایف ساختاریافته در دیتابیس")}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-header"><span class="stat-title">در حال انجام</span><span class="stat-icon">⚡</span></div>
+          <div class="stat-header"><span class="stat-title">${_tx("In Progress", "در حال انجام")}</span><span class="stat-icon">⚡</span></div>
           <div class="stat-value" style="color:#60a5fa;">${formatNumber(data.summary?.in_progress_count || 0)}</div>
-          <div class="stat-meta">فرآیندهای جاری در پایپ‌لاین</div>
+          <div class="stat-meta">${_tx("Active pipeline stages", "فرآیندهای جاری در پایپ‌لاین")}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-header"><span class="stat-title">نیازمند بررسی انسانی</span><span class="stat-icon">🛡️</span></div>
+          <div class="stat-header"><span class="stat-title">${_tx("Review Required", "نیازمند بررسی انسانی")}</span><span class="stat-icon">🛡️</span></div>
           <div class="stat-value" style="color:var(--accent-warning);">${formatNumber(data.summary?.review_required_count || 0)}</div>
-          <div class="stat-meta">منتظر تصمیم در Review Center</div>
+          <div class="stat-meta">${_tx("Awaiting decision in Review Center", "منتظر تصمیم در Review Center")}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-header"><span class="stat-title">مسدود شده</span><span class="stat-icon">⚠️</span></div>
+          <div class="stat-header"><span class="stat-title">${_tx("Blocked", "مسدود شده")}</span><span class="stat-icon">⚠️</span></div>
           <div class="stat-value" style="color:var(--accent-danger);">${formatNumber(data.summary?.blocked_count || 0)}</div>
-          <div class="stat-meta">نیازمند دسترسی یا ورودی کارفرما</div>
+          <div class="stat-meta">${_tx("Needs access or owner input", "نیازمند دسترسی یا ورودی مالک پروژه")}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-header"><span class="stat-title">تکمیل شده</span><span class="stat-icon">✓</span></div>
+          <div class="stat-header"><span class="stat-title">${_tx("Completed", "تکمیل شده")}</span><span class="stat-icon">✓</span></div>
           <div class="stat-value" style="color:var(--accent-success);">${formatNumber(data.summary?.completed_count || 0)}</div>
-          <div class="stat-meta">تأییدشده و نهایی</div>
+          <div class="stat-meta">${_tx("Approved & finalized", "تأییدشده و نهایی")}</div>
         </div>
       `;
     }
@@ -3174,15 +3500,15 @@ async function loadWorkboard() {
       if (countEl) countEl.textContent = formatNumber(tasks.length);
       if (cardsEl) {
         if (tasks.length === 0) {
-          cardsEl.innerHTML = `<p style="color:var(--text-muted); font-size:0.8rem; text-align:center; padding:20px 0;">تسکی در این ستون وجود ندارد.</p>`;
+          cardsEl.innerHTML = `<p style="color:var(--text-muted); font-size:0.8rem; text-align:center; padding:20px 0;">${_tx("No tasks in this column.", "تسکی در این ستون وجود ندارد.")}</p>`;
         } else {
           cardsEl.innerHTML = tasks.map(t => `
             <div class="kanban-card" onclick="switchTab('approvals')">
-              <div class="kanban-card-title">${t.title || t.task_id}</div>
-              <div class="kanban-card-desc">${t.description ? t.description.substring(0, 95) + '...' : '-'}</div>
+              <div class="kanban-card-title">${escapeHtml(t.title || t.task_id)}</div>
+              <div class="kanban-card-desc">${t.description ? escapeHtml(t.description.substring(0, 95)) + '...' : '-'}</div>
               <div class="kanban-card-footer">
-                <span class="badge-status low">${t.category || 'SEO'}</span>
-                <span>اولویت: ${t.priority || 'عادی'}</span>
+                <span class="badge-status low">${escapeHtml(t.category || 'SEO')}</span>
+                <span>${_tx("Priority: {p}", "اولویت: {p}", { p: escapeHtml(t.priority || _tx("Normal", "عادی")) })}</span>
               </div>
             </div>
           `).join("");
@@ -3199,21 +3525,28 @@ async function loadWorkboard() {
 // Review Center & Granular Feedback Implementation
 // ==========================================================================
 async function loadApprovals() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/approvals/review-center?tenant_slug=${State.activeTenant}`);
+    const res = await fetch(`/api/v1/approvals/review-center?tenant_slug=${encodeURIComponent(State.activeTenant)}`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     // Badge on sidebar
     const badge = document.getElementById("approvalsBadge");
     if (badge) {
-      badge.textContent = data.pending_count || 0;
+      badge.textContent = formatNumber(data.pending_count || 0);
       badge.style.display = data.pending_count > 0 ? "inline-block" : "none";
     }
 
     // Summary pill
     const pill = document.getElementById("reviewCenterSummaryPill");
-    if (pill) pill.textContent = `${data.pending_count} مورد نیازمند بررسی و تأیید`;
+    if (pill) {
+      pill.textContent = _tx(
+        "{n} pending items for review & approval",
+        "{n} مورد نیازمند بررسی و تأیید",
+        { n: formatNumber(data.pending_count || 0) }
+      );
+    }
 
     // Render Granular Review Cards
     const cardsContainer = document.getElementById("reviewCardsContainer");
@@ -3224,38 +3557,43 @@ async function loadApprovals() {
         cardsContainer.innerHTML = `
           <div style="text-align:center; padding:30px; color:var(--text-muted); background:var(--bg-primary); border-radius:8px;">
             <div style="font-size:2rem; margin-bottom:8px;">✓</div>
-            <strong>تمامی خروجی‌های تحلیلی و اقدامات سیستمی بررسی شده‌اند!</strong>
-            <p style="font-size:0.85rem; margin-top:4px;">مورد جدیدی در انتظار تصمیم‌گیری شما نیست.</p>
+            <strong>${_tx("All analytical outputs and system actions have been reviewed!", "تمامی خروجی‌های تحلیلی و اقدامات سیستمی بررسی شده‌اند!")}</strong>
+            <p style="font-size:0.85rem; margin-top:4px;">${_tx("Nothing is currently waiting for your decision.", "مورد جدیدی در انتظار تصمیم‌گیری شما نیست.")}</p>
           </div>
         `;
       } else {
-        cardsContainer.innerHTML = reviewItems.map(item => `
-          <div class="review-card ${item.status.toLowerCase()}">
+        cardsContainer.innerHTML = reviewItems.map(item => {
+          const safeId = String(item.id || "").replace(/'/g, "\\'");
+          const safeType = String(item.item_type || "").replace(/'/g, "\\'");
+          const safeTitle = String(item.title || "").replace(/'/g, "\\'");
+          return `
+          <div class="review-card ${(item.status || "").toLowerCase()}">
             <div class="review-card-header">
               <div>
                 <div class="review-card-meta">
-                  <span class="badge-status pending">${item.category || 'SEO'}</span>
-                  <span class="badge-status low">${item.item_type}</span>
+                  <span class="badge-status pending">${escapeHtml(item.category || 'SEO')}</span>
+                  <span class="badge-status low">${escapeHtml(item.item_type || '-')}</span>
                   <span style="font-size:0.75rem; color:var(--text-muted);">${formatDate(item.created_at)}</span>
                 </div>
-                <h4 style="margin:8px 0 4px 0; font-size:1rem; font-weight:700;">${item.title}</h4>
+                <h4 style="margin:8px 0 4px 0; font-size:1rem; font-weight:700;">${escapeHtml(item.title)}</h4>
               </div>
               <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
             </div>
-            <p style="font-size:0.88rem; color:var(--text-muted); margin:0; line-height:1.6;">${item.summary}</p>
+            <p style="font-size:0.88rem; color:var(--text-muted); margin:0; line-height:1.6;">${escapeHtml(item.summary)}</p>
             <div class="review-actions-toolbar">
-              <button class="btn btn-success btn-sm" onclick="promptReviewAction('${item.id}', '${item.item_type}', '${item.title.replace(/'/g, "\'")}', 'APPROVED')">
-                ✓ تأیید نهایی (Approve)
+              <button class="btn btn-success btn-sm" onclick="promptReviewAction('${safeId}', '${safeType}', '${safeTitle}', 'APPROVED')">
+                ${_tx("✓ Approve", "✓ تأیید نهایی (Approve)")}
               </button>
-              <button class="btn btn-primary btn-sm" onclick="promptReviewAction('${item.id}', '${item.item_type}', '${item.title.replace(/'/g, "\'")}', 'REVISE_REQUESTED')">
-                🔄 درخواست بازبینی و اصلاح (Revise)
+              <button class="btn btn-primary btn-sm" onclick="promptReviewAction('${safeId}', '${safeType}', '${safeTitle}', 'REVISE_REQUESTED')">
+                ${_tx("🔄 Request Revision", "🔄 درخواست بازبینی و اصلاح (Revise)")}
               </button>
-              <button class="btn btn-danger btn-sm" onclick="promptReviewAction('${item.id}', '${item.item_type}', '${item.title.replace(/'/g, "\'")}', 'REJECTED')">
-                ✕ رد این مورد (Reject)
+              <button class="btn btn-danger btn-sm" onclick="promptReviewAction('${safeId}', '${safeType}', '${safeTitle}', 'REJECTED')">
+                ${_tx("✕ Reject", "✕ رد این مورد (Reject)")}
               </button>
             </div>
           </div>
-        `).join("");
+        `;
+        }).join("");
       }
     }
 
@@ -3264,46 +3602,51 @@ async function loadApprovals() {
     const fbList = data.feedback_history || [];
     if (fbTbody) {
       if (fbList.length === 0) {
-        fbTbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted);">هنوز بازخوردی در فایل ثبت نشده است.</td></tr>`;
+        fbTbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted);">${_tx("No feedback recorded yet.", "هنوز بازخوردی در فایل ثبت نشده است.")}</td></tr>`;
       } else {
         fbTbody.innerHTML = fbList.map(fb => `
           <tr>
             <td>${formatDate(fb.timestamp)}</td>
             <td>${getBadgeHtml(fb.decision)}</td>
-            <td><strong>${fb.user_feedback || "-"}</strong></td>
-            <td>${fb.action_taken || "-"}</td>
-            <td><code>${(fb.affected_artifacts || []).join(', ') || "-"}</code></td>
+            <td><strong>${escapeHtml(fb.user_feedback || "-")}</strong></td>
+            <td>${escapeHtml(fb.action_taken || "-")}</td>
+            <td><code>${escapeHtml((fb.affected_artifacts || []).join(', ') || "-")}</code></td>
           </tr>
         `).join("");
       }
     }
 
     // Render System Approvals Table
-    const apprRes = await fetch(`/api/v1/approvals?tenant_slug=${State.activeTenant}&limit=50`);
+    const apprRes = await fetch(`/api/v1/approvals?tenant_slug=${encodeURIComponent(State.activeTenant)}&limit=50`);
     const apprData = await apprRes.json();
     const appTbody = document.getElementById("approvalsTableBody");
     const apps = apprData.approvals || [];
 
     if (appTbody) {
       if (apps.length === 0) {
-        appTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">درخواستی برای تأیید ثبت نشده است.</td></tr>`;
+        appTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">${_tx("No approval requests logged.", "درخواستی برای تأیید ثبت نشده است.")}</td></tr>`;
       } else {
-        appTbody.innerHTML = apps.map(a => `
+        appTbody.innerHTML = apps.map(a => {
+          const safeToken = String(a.approval_token || "").replace(/'/g, "\\'");
+          const safeAction = String(a.action_type || "").replace(/'/g, "\\'");
+          const promptTitle = _tx("Security action request: {a}", "درخواست اقدام امنیتی: {a}", { a: safeAction }).replace(/'/g, "\\'");
+          return `
           <tr>
-            <td><code>${a.approval_token}</code></td>
-            <td><strong>${a.tenant_slug}</strong></td>
-            <td><strong style="color:#60a5fa;">${a.action_type}</strong></td>
+            <td><code>${escapeHtml(a.approval_token)}</code></td>
+            <td><strong>${escapeHtml(a.tenant_slug)}</strong></td>
+            <td><strong style="color:#60a5fa;">${escapeHtml(a.action_type)}</strong></td>
             <td>${getBadgeHtml(a.status)}</td>
             <td>${formatDate(a.requested_at)}</td>
-            <td>${a.decided_by || "-"}</td>
+            <td>${escapeHtml(a.decided_by || "-")}</td>
             <td>
               ${a.status === "PENDING"
-                ? `<button class="btn btn-primary btn-sm" onclick="promptReviewAction('${a.approval_token}', 'SYSTEM_APPROVAL', 'درخواست اقدام امنیتی: ${a.action_type}', 'APPROVED')">بررسی و تأیید</button>`
-                : `<span style="color:var(--text-muted); font-size:0.8rem;">تصمیم گرفته شد</span>`
+                ? `<button class="btn btn-primary btn-sm" onclick="promptReviewAction('${safeToken}', 'SYSTEM_APPROVAL', '${promptTitle}', 'APPROVED')">${_tx("Review & Approve", "بررسی و تأیید")}</button>`
+                : `<span style="color:var(--text-muted); font-size:0.8rem;">${_tx("Decided", "تصمیم گرفته شد")}</span>`
               }
             </td>
           </tr>
-        `).join("");
+        `;
+        }).join("");
       }
     }
 
@@ -3316,48 +3659,56 @@ async function loadApprovals() {
 // Google Drive Hub Implementation
 // ==========================================================================
 async function loadGDriveHub() {
+  if (!State.activeTenant) return;
   try {
-    const res = await fetch(`/api/v1/integrations/drive/tree?tenant_slug=${State.activeTenant}`);
+    const res = await fetch(`/api/v1/integrations/drive/tree?tenant_slug=${encodeURIComponent(State.activeTenant)}`);
     const data = await res.json();
     if (data.status !== "SUCCESS") return;
 
     // Update Counts
     const totalFilesEl = document.getElementById("gdriveTotalFiles");
     const syncedFilesEl = document.getElementById("gdriveSyncedFiles");
-    if (totalFilesEl) totalFilesEl.textContent = formatNumber(data.total_items);
-    if (syncedFilesEl) syncedFilesEl.textContent = formatNumber(data.synced_items);
+    if (totalFilesEl) totalFilesEl.textContent = formatNumber(data.total_items || 0);
+    if (syncedFilesEl) syncedFilesEl.textContent = formatNumber(data.synced_items || 0);
 
     const container = document.getElementById("driveFoldersContainer");
     const folders = data.folders || [];
 
     if (container) {
+      if (folders.length === 0) {
+        container.innerHTML = `<p style="color:var(--text-muted); text-align:center; padding:24px;">${_tx("No Drive folder structure configured for this project yet.", "هنوز ساختار پوشه درایو برای این پروژه تنظیم نشده است.")}</p>`;
+        return;
+      }
       container.innerHTML = folders.map(f => {
         const items = f.items || [];
         const filesHtml = items.length === 0
-          ? `<p style="color:var(--text-muted); font-size:0.75rem; padding:8px 0;">فایلی در این پوشه قرار نگرفته است.</p>`
-          : items.slice(0, 15).map(it => `
+          ? `<p style="color:var(--text-muted); font-size:0.75rem; padding:8px 0;">${_tx("No files placed in this folder yet.", "فایلی در این پوشه قرار نگرفته است.")}</p>`
+          : items.slice(0, 15).map(it => {
+              const safePath = String(it.relative_path || '').replace(/'/g, "\\'");
+              return `
               <div class="drive-file-item">
-                <span class="drive-file-name" title="${it.item_name || it.relative_path}">
-                  📄 ${it.item_name || it.relative_path}
+                <span class="drive-file-name" title="${escapeHtml(it.item_name || it.relative_path)}">
+                  📄 ${escapeHtml(it.item_name || it.relative_path)}
                 </span>
                 <span class="badge-status ${it.sync_status === 'SYNCED' ? 'active' : 'pending'}" style="font-size:0.68rem;">
-                  ${it.sync_status || 'STAGED'}
+                  ${escapeHtml(it.sync_status || 'STAGED')}
                 </span>
                 ${it.drive_url
-                  ? `<a href="${it.drive_url}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.75rem; color:var(--accent-blue);">مشاهده آنلاین ↗</a>`
-                  : `<button class="btn btn-secondary btn-xs" onclick="promptDriveSync('${it.id}', '${(it.relative_path || '').replace(/'/g, "\'")}')">همگام‌سازی ابری</button>`
+                  ? `<a href="${escapeHtml(it.drive_url)}" target="_blank" rel="noopener noreferrer" class="link-external" style="font-size:0.75rem; color:var(--accent-blue);">${_tx("Open Online ↗", "مشاهده آنلاین ↗")}</a>`
+                  : `<button class="btn btn-secondary btn-xs" onclick="promptDriveSync('${escapeHtml(String(it.id || ''))}', '${safePath}')">${_tx("Sync to Cloud", "همگام‌سازی ابری")}</button>`
                 }
               </div>
-            `).join("");
+            `;
+            }).join("");
 
         return `
           <div class="drive-folder-card">
             <div class="drive-folder-header">
               <div>
-                <strong style="color:#60a5fa; font-size:0.9rem;">${f.code}</strong> — ${f.name}
-                <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">${f.desc}</div>
+                <strong style="color:#60a5fa; font-size:0.9rem;">${escapeHtml(f.code)}</strong> — ${escapeHtml(f.name)}
+                <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">${escapeHtml(f.desc)}</div>
               </div>
-              <span class="kanban-count-badge">${formatNumber(items.length)} فایل</span>
+              <span class="kanban-count-badge">${_tx("{n} files", "{n} فایل", { n: formatNumber(items.length) })}</span>
             </div>
             <div class="drive-files-list">
               ${filesHtml}
@@ -3384,7 +3735,11 @@ function promptReviewAction(itemId, itemType, itemName, decision) {
   const badge = document.getElementById("ramDecisionBadge");
   if (badge) {
     badge.className = `badge-status ${decision === 'APPROVED' ? 'active' : (decision === 'REJECTED' ? 'failed' : 'pending')}`;
-    badge.textContent = decision === 'APPROVED' ? 'تأیید نهایی خروجی' : (decision === 'REJECTED' ? 'رد کامل این خروجی' : 'درخواست بازبینی با دستور اصلاحی');
+    badge.textContent = decision === 'APPROVED'
+      ? _tx('Final Approval', 'تأیید نهایی خروجی')
+      : (decision === 'REJECTED'
+          ? _tx('Full Rejection', 'رد کامل این خروجی')
+          : _tx('Revision Requested', 'درخواست بازبینی با دستور اصلاحی'));
   }
 
   const notesEl = document.getElementById("ramFeedbackNotes");
@@ -3403,7 +3758,7 @@ async function submitReviewAction() {
     let res;
     if (itemId.startsWith("appr_")) {
       // System approval token
-      res = await fetch(`/api/v1/approvals/${itemId}/decide`, {
+      res = await fetch(`/api/v1/approvals/${encodeURIComponent(itemId)}/decide`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3431,22 +3786,22 @@ async function submitReviewAction() {
     const data = await res.json();
     if (data.status === "SUCCESS") {
       closeModal("reviewActionModal");
-      showToast(data.message || "بازخورد شما با موفقیت ثبت شد و در حافظه Antigravity قرار گرفت.");
+      showToast(data.message || _tx("Feedback saved and recorded in workspace memory.", "بازخورد شما با موفقیت ثبت شد و در حافظه پروژه قرار گرفت."));
       loadApprovals();
       loadWorkboard();
     } else {
-      showToast(data.detail || "خطا در ثبت بازخورد", "error");
+      showToast(data.detail || _tx("Failed to submit feedback.", "خطا در ثبت بازخورد"), "error");
     }
   } catch (err) {
     console.error("Error submitting review action:", err);
-    showToast("خطای شبکه در ارتباط با سرور", "error");
+    showToast(_tx("Network error communicating with server.", "خطای شبکه در ارتباط با سرور"), "error");
   }
 }
 
 function promptDriveSync(itemId, relPath) {
   document.getElementById("dscItemId").value = itemId || "";
   document.getElementById("dscRelPath").value = relPath || "";
-  document.getElementById("dscPathDisplay").textContent = relPath || "مسیر نامشخص";
+  document.getElementById("dscPathDisplay").textContent = relPath || _tx("Unknown path", "مسیر نامشخص");
   openModal("driveSyncConfirmModal");
 }
 
@@ -3469,14 +3824,14 @@ async function confirmDriveSync() {
     const data = await res.json();
     if (data.status === "SUCCESS") {
       closeModal("driveSyncConfirmModal");
-      showToast(data.message || "فایل با موفقیت با گوگل درایو همگام‌سازی شد.");
+      showToast(data.message || _tx("File synced to Google Drive.", "فایل با موفقیت با گوگل درایو همگام‌سازی شد."));
       loadGDriveHub();
     } else {
-      showToast(data.detail || "خطا در همگام‌سازی فایل", "error");
+      showToast(data.detail || _tx("Failed to sync file.", "خطا در همگام‌سازی فایل"), "error");
     }
   } catch (err) {
     console.error("Error confirming drive sync:", err);
-    showToast("خطای شبکه در همگام‌سازی با درایو", "error");
+    showToast(_tx("Network error during Drive sync.", "خطای شبکه در همگام‌سازی با درایو"), "error");
   }
 }
 
@@ -3499,38 +3854,68 @@ let ArticleAuditState = {
   initialized: false
 };
 
-const SCOPE_LABELS_FA = {
-  TRUE_BLOG: "نمایش صرفاً مقالات واقعی وبلاگ (صفحات تجاری و لوپ‌های فنی جدا شده‌اند)",
-  NON_BLOG_COMMERCIAL: "صفحات غیربلاگیِ تجاری، قطعات و نمونه‌کار (اشتباهاً منتشرشده در آدرس تاریخ‌دار پست)",
-  NON_ARTICLE_TECHNICAL: "تله‌های خزش لینک نسبی (۳۰۱/۴۰۴)، فایل تصویر ۴۰۴ و آدرس‌های مرده (اصلاً مقاله نیستند)",
-  ALL: "نمایش یکپارچه هر سه لایه (مقالات وبلاگ + صفحات غیربلاگی تجاری + تله‌های فنی)"
-};
+function getArticleAuditScopeLabel(scope) {
+  const labels = {
+    TRUE_BLOG: _tx(
+      "Showing true blog articles only (commercial pages & technical loops separated)",
+      "نمایش صرفاً مقالات واقعی وبلاگ (صفحات تجاری و لوپ‌های فنی جدا شده‌اند)"
+    ),
+    NON_BLOG_COMMERCIAL: _tx(
+      "Non-blog commercial, spare parts & portfolio pages (published under dated post URLs)",
+      "صفحات غیربلاگیِ تجاری، قطعات و نمونه‌کار (اشتباهاً منتشرشده در آدرس تاریخ‌دار پست)"
+    ),
+    NON_ARTICLE_TECHNICAL: _tx(
+      "Relative link crawl traps (301/404), broken image 404s & dead URLs (non-articles)",
+      "تله‌های خزش لینک نسبی (۳۰۱/۴۰۴)، فایل تصویر ۴۰۴ و آدرس‌های مرده (اصلاً مقاله نیستند)"
+    ),
+    ALL: _tx(
+      "Unified view of all three layers (Blog articles + Non-blog commercial + Technical traps)",
+      "نمایش یکپارچه هر سه لایه (مقالات وبلاگ + صفحات غیربلاگی تجاری + تله‌های فنی)"
+    )
+  };
+  return labels[scope] || "";
+}
 
-const SEGMENT_BADGES = {
-  BLOG_TROUBLESHOOTING: { label: "وبلاگ • عیب‌یابی", color: "#2563eb", bg: "rgba(59,130,246,0.12)" },
-  BLOG_BUYING_GUIDE: { label: "وبلاگ • راهنمای خرید", color: "#0284c7", bg: "rgba(14,165,233,0.12)" },
-  BLOG_EDUCATIONAL: { label: "وبلاگ • آموزشی", color: "#0d9488", bg: "rgba(20,184,166,0.12)" },
-  BLOG_EMPTY_SHELL_SOFT404: { label: "وبلاگ • صفحه خالی (Soft 404)", color: "#dc2626", bg: "rgba(220,38,38,0.16)" },
-  BLOG_OFFTOPIC_JUNK: { label: "وبلاگ • بی‌ربط/تبریک", color: "#e11d48", bg: "rgba(244,63,94,0.12)" },
-  NON_BLOG_BRAND_AGENCY: { label: "غیربلاگ • نمایندگی برند", color: "#059669", bg: "rgba(16,185,129,0.12)" },
-  NON_BLOG_SUB_SERVICE: { label: "غیربلاگ • زیرسرویس تجاری", color: "#d97706", bg: "rgba(245,158,11,0.12)" },
-  NON_BLOG_SPARE_PARTS: { label: "غیربلاگ • قطعات یدکی", color: "#ea580c", bg: "rgba(234,88,12,0.12)" },
-  NON_BLOG_PORTFOLIO: { label: "غیربلاگ • نمونه‌کار/گالری", color: "#7c3aed", bg: "rgba(139,92,246,0.12)" },
-  TECHNICAL_CRAWL_TRAP_301: { label: "فنی • لوپ نسبی ۳۰۱", color: "#64748b", bg: "rgba(100,116,139,0.14)" },
-  TECHNICAL_CRAWL_TRAP_404: { label: "فنی • لوپ نسبی ۴۰۴", color: "#dc2626", bg: "rgba(220,38,38,0.12)" },
-  TECHNICAL_ASSET_404: { label: "فنی • تصویر ۴۰۴", color: "#dc2626", bg: "rgba(220,38,38,0.12)" },
-  TECHNICAL_DEAD_404: { label: "فنی • آدرس مرده ۴۰۴", color: "#991b1b", bg: "rgba(153,27,27,0.12)" },
-  TECHNICAL_ALREADY_301: { label: "فنی • ریدایرکت قبلی ۳۰۱", color: "#475569", bg: "rgba(71,85,105,0.12)" },
-  TECHNICAL_ALREADY_301_IN_SITEMAP: { label: "فنی • ۳۰۱ فعال داخل سایت‌مپ!", color: "#dc2626", bg: "rgba(220,38,38,0.15)" }
-};
+function getArticleAuditSegmentBadge(segment, pageScope) {
+  const map = {
+    BLOG_TROUBLESHOOTING: { label: _tx("Blog • Troubleshooting", "وبلاگ • عیب‌یابی"), color: "#2563eb", bg: "rgba(59,130,246,0.12)" },
+    BLOG_BUYING_GUIDE: { label: _tx("Blog • Buying Guide", "وبلاگ • راهنمای خرید"), color: "#0284c7", bg: "rgba(14,165,233,0.12)" },
+    BLOG_EDUCATIONAL: { label: _tx("Blog • Educational", "وبلاگ • آموزشی"), color: "#0d9488", bg: "rgba(20,184,166,0.12)" },
+    BLOG_EMPTY_SHELL_SOFT404: { label: _tx("Blog • Empty Shell (Soft 404)", "وبلاگ • صفحه خالی (Soft 404)"), color: "#dc2626", bg: "rgba(220,38,38,0.16)" },
+    BLOG_OFFTOPIC_JUNK: { label: _tx("Blog • Off-topic / Junk", "وبلاگ • بی‌ربط/تبریک"), color: "#e11d48", bg: "rgba(244,63,94,0.12)" },
+    NON_BLOG_BRAND_AGENCY: { label: _tx("Non-Blog • Brand Agency", "غیربلاگ • نمایندگی برند"), color: "#059669", bg: "rgba(16,185,129,0.12)" },
+    NON_BLOG_SUB_SERVICE: { label: _tx("Non-Blog • Commercial Sub-Service", "غیربلاگ • زیرسرویس تجاری"), color: "#d97706", bg: "rgba(245,158,11,0.12)" },
+    NON_BLOG_SPARE_PARTS: { label: _tx("Non-Blog • Spare Parts", "غیربلاگ • قطعات یدکی"), color: "#ea580c", bg: "rgba(234,88,12,0.12)" },
+    NON_BLOG_PORTFOLIO: { label: _tx("Non-Blog • Portfolio / Gallery", "غیربلاگ • نمونه‌کار/گالری"), color: "#7c3aed", bg: "rgba(139,92,246,0.12)" },
+    TECHNICAL_CRAWL_TRAP_301: { label: _tx("Tech • Relative Trap 301", "فنی • لوپ نسبی ۳۰۱"), color: "#64748b", bg: "rgba(100,116,139,0.14)" },
+    TECHNICAL_CRAWL_TRAP_404: { label: _tx("Tech • Relative Trap 404", "فنی • لوپ نسبی ۴۰۴"), color: "#dc2626", bg: "rgba(220,38,38,0.12)" },
+    TECHNICAL_ASSET_404: { label: _tx("Tech • Image 404", "فنی • تصویر ۴۰۴"), color: "#dc2626", bg: "rgba(220,38,38,0.12)" },
+    TECHNICAL_DEAD_404: { label: _tx("Tech • Dead URL 404", "فنی • آدرس مرده ۴۰۴"), color: "#991b1b", bg: "rgba(153,27,27,0.12)" },
+    TECHNICAL_ALREADY_301: { label: _tx("Tech • Existing 301 Redirect", "فنی • ریدایرکت قبلی ۳۰۱"), color: "#475569", bg: "rgba(71,85,105,0.12)" },
+    TECHNICAL_ALREADY_301_IN_SITEMAP: { label: _tx("Tech • Active 301 in Sitemap!", "فنی • ۳۰۱ فعال داخل سایت‌مپ!"), color: "#dc2626", bg: "rgba(220,38,38,0.15)" }
+  };
+  return map[segment] || {
+    label: pageScope === "TRUE_BLOG"
+      ? _tx("Blog Article", "مقاله وبلاگ")
+      : (pageScope === "NON_BLOG_COMMERCIAL" ? _tx("Non-Blog Commercial", "غیربلاگ تجاری") : _tx("Technical / Non-Page", "فنی/غیرصفحه")),
+    color: "#475569",
+    bg: "rgba(100,116,139,0.12)"
+  };
+}
 
 async function loadArticleAudit() {
-  const tenant = State.activeTenant || "demo_tenant";
+  if (!State.activeTenant) return;
+  const tenant = State.activeTenant;
   const tbody = document.getElementById("articleAuditTableBody");
 
   const csvBtn = document.getElementById("btnDownloadArticleAuditCsv");
   if (csvBtn) {
     csvBtn.href = `/api/v1/projects/${encodeURIComponent(tenant)}/article-audit/export-csv`;
+  }
+
+  const scopeBanner = document.getElementById("articleAuditScopeBanner");
+  if (scopeBanner) {
+    scopeBanner.innerText = getArticleAuditScopeLabel(ArticleAuditState.currentScope);
   }
 
   if (!ArticleAuditState.initialized) {
@@ -3546,7 +3931,7 @@ async function loadArticleAudit() {
   } catch (err) {
     console.error("Error loading article audit:", err);
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:#ef4444;">خطا در دریافت اطلاعات: ${escapeHtml(err.message || "خطای ناشناخته")}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:#ef4444;">${_tx("Error loading audit data: {msg}", "خطا در دریافت اطلاعات: {msg}", { msg: escapeHtml(err.message || _tx("Unknown error", "خطای ناشناخته")) })}</td></tr>`;
     }
   }
 }
@@ -3599,46 +3984,82 @@ function renderArticleAuditSummary(data) {
   };
 
   // KPI cards
-  setText("kpiTotalArticles", `${trueBlog.toLocaleString("fa-IR")} مقاله`);
+  setText("kpiTotalArticles", _tx("{n} articles", "{n} مقاله", { n: formatNumber(trueBlog) }));
   setText(
     "kpiBlogBreakdown",
-    `${blogKeep.toLocaleString("fa-IR")} نگه‌داری (${blogVol.toLocaleString("fa-IR")} حجم/ماه) • ${blogMerge.toLocaleString("fa-IR")} ادغام • ${blogRemove.toLocaleString("fa-IR")} حذف ۴۱۰ • ${blogProtect.toLocaleString("fa-IR")} بررسی`
+    _tx(
+      "{keep} keep ({vol} vol/mo) • {merge} merge • {rem} remove 410 • {prot} review",
+      "{keep} نگه‌داری ({vol} حجم/ماه) • {merge} ادغام • {rem} حذف ۴۱۰ • {prot} بررسی",
+      {
+        keep: formatNumber(blogKeep),
+        vol: formatNumber(blogVol),
+        merge: formatNumber(blogMerge),
+        rem: formatNumber(blogRemove),
+        prot: formatNumber(blogProtect),
+      }
+    )
   );
 
-  setText("kpiNonBlogCount", `${nonBlog.toLocaleString("fa-IR")} صفحه`);
+  setText("kpiNonBlogCount", _tx("{n} pages", "{n} صفحه", { n: formatNumber(nonBlog) }));
   setText(
     "kpiNonBlogBreakdown",
-    `${nbReposition.toLocaleString("fa-IR")} تفکیک لندینگ • ${nbMerge.toLocaleString("fa-IR")} ادغام • ${nbProtect.toLocaleString("fa-IR")} حفاظت (شامل ${nbPortfolio.toLocaleString("fa-IR")} نمونه‌کار)`
+    _tx(
+      "{rep} landing splits • {merge} merge • {prot} protect (incl. {port} portfolio)",
+      "{rep} تفکیک لندینگ • {merge} ادغام • {prot} حفاظت (شامل {port} نمونه‌کار)",
+      {
+        rep: formatNumber(nbReposition),
+        merge: formatNumber(nbMerge),
+        prot: formatNumber(nbProtect),
+        port: formatNumber(nbPortfolio),
+      }
+    )
   );
 
-  setText("kpiCannibalizationCount", `${nbReposition.toLocaleString("fa-IR")} لندینگ`);
+  setText("kpiCannibalizationCount", _tx("{n} landings", "{n} لندینگ", { n: formatNumber(nbReposition) }));
   setText(
     "kpiCannibalizationTraffic",
-    `${imp.toLocaleString("fa-IR")} ایمپرشن و ${clk.toLocaleString("fa-IR")} کلیک GSC + ${repVol.toLocaleString("fa-IR")} حجم/ماه`
+    _tx(
+      "{imp} impressions & {clk} GSC clicks + {vol} vol/mo",
+      "{imp} ایمپرشن و {clk} کلیک GSC + {vol} حجم/ماه",
+      {
+        imp: formatNumber(imp),
+        clk: formatNumber(clk),
+        vol: formatNumber(repVol),
+      }
+    )
   );
 
-  setText("kpiTechnicalCount", `${techCount.toLocaleString("fa-IR")} آدرس`);
+  setText("kpiTechnicalCount", _tx("{n} URLs", "{n} آدرس", { n: formatNumber(techCount) }));
   setText(
     "kpiTechnicalBreakdown",
-    `${(trap301 + trap404).toLocaleString("fa-IR")} لوپ لینک نسبی + ${asset404.toLocaleString("fa-IR")} تصویر ۴۰۴ + ${deadUrls.toLocaleString("fa-IR")} مرده/۳۰۱`
+    _tx(
+      "{traps} relative link loops + {asset} 404 images + {dead} dead/301",
+      "{traps} لوپ لینک نسبی + {asset} تصویر ۴۰۴ + {dead} مرده/۳۰۱",
+      {
+        traps: formatNumber(trap301 + trap404),
+        asset: formatNumber(asset404),
+        dead: formatNumber(deadUrls),
+      }
+    )
   );
 
   // Scope Switcher counts
-  setText("scopeCountBlog", trueBlog.toLocaleString("fa-IR"));
-  setText("scopeCountNonBlog", nonBlog.toLocaleString("fa-IR"));
-  setText("scopeCountTech", techCount.toLocaleString("fa-IR"));
-  setText("scopeCountAll", totalUrls.toLocaleString("fa-IR"));
+  setText("scopeCountBlog", formatNumber(trueBlog));
+  setText("scopeCountNonBlog", formatNumber(nonBlog));
+  setText("scopeCountTech", formatNumber(techCount));
+  setText("scopeCountAll", formatNumber(totalUrls));
 
-  // Sidebar badge shows true blog count (not polluted with 497 crawl traps)
+  // Sidebar badge shows true blog count
   const sidebarBadge = document.getElementById("articleAuditBadge");
-  if (sidebarBadge) sidebarBadge.innerText = trueBlog.toLocaleString("fa-IR");
+  if (sidebarBadge) sidebarBadge.innerText = formatNumber(trueBlog);
 }
 
 function updateScopeActionTabCounts(counts) {
   if (!counts) return;
+  ArticleAuditState.scopeActionCounts = counts;
   const setText = (id, val) => {
     const el = document.getElementById(id);
-    if (el) el.innerText = Number(val || 0).toLocaleString("fa-IR");
+    if (el) el.innerText = formatNumber(Number(val || 0));
   };
   setText("tabCountAll", counts.ALL);
   setText("tabCountKeep", counts.KEEP_OPTIMIZE);
@@ -3650,10 +4071,11 @@ function updateScopeActionTabCounts(counts) {
 }
 
 async function fetchArticleAuditItems(tenant) {
+  if (!tenant) return;
   const tbody = document.getElementById("articleAuditTableBody");
   if (!tbody) return;
 
-  tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:var(--text-muted);">در حال دریافت داده‌های ممیزی...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:var(--text-muted);">${_tx("Loading audit data...", "در حال دریافت داده‌های ممیزی...")}</td></tr>`;
 
   try {
     let url = `/api/v1/projects/${encodeURIComponent(tenant)}/article-audit/items?limit=1000`;
@@ -3667,25 +4089,26 @@ async function fetchArticleAuditItems(tenant) {
 
     const res = await fetch(url);
     if (!res.ok) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:#ef4444;">خطا در دریافت اطلاعات از سرور (کد ${res.status}).</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:#ef4444;">${_tx("Server returned error ({status}).", "خطا در دریافت اطلاعات از سرور (کد {status}).", { status: formatNumber(res.status) })}</td></tr>`;
       return;
     }
     const data = await res.json();
 
     if (data.status === "SUCCESS") {
       ArticleAuditState.items = data.items || [];
+      ArticleAuditState.totalFiltered = data.total_filtered || 0;
       updateScopeActionTabCounts(data.scope_action_counts);
       renderArticleAuditTable(data.items || [], data.total_filtered || 0);
     } else if (data.status === "NOT_FOUND") {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted);">برای کلاینت «${escapeHtml(tenant)}» هنوز گزارش ممیزی مقالات ثبت نشده است.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted);">${_tx('No article audit report recorded for project "{t}" yet.', 'برای پروژه «{t}» هنوز گزارش ممیزی مقالات ثبت نشده است.', { t: escapeHtml(tenant) })}</td></tr>`;
       const counter = document.getElementById("articleAuditCounter");
-      if (counter) counter.innerText = "۰ مورد";
+      if (counter) counter.innerText = _tx("0 items", "۰ مورد");
     } else {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:#ef4444;">خطا در دریافت اطلاعات ممیزی مقالات.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:#ef4444;">${_tx("Failed to fetch article audit data.", "خطا در دریافت اطلاعات ممیزی مقالات.")}</td></tr>`;
     }
   } catch (err) {
     console.error("Failed to fetch article audit items:", err);
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:#ef4444;">عدم برقراری ارتباط با سرور: ${escapeHtml(err.message || "")}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:32px; color:#ef4444;">${_tx("Failed to connect to server: {msg}", "عدم برقراری ارتباط با سرور: {msg}", { msg: escapeHtml(err.message || "") })}</td></tr>`;
   }
 }
 
@@ -3695,11 +4118,15 @@ function renderArticleAuditTable(items, totalFiltered) {
   if (!tbody) return;
 
   if (counter) {
-    counter.innerText = `نمایش ${Number(items.length).toLocaleString("fa-IR")} از ${Number(totalFiltered).toLocaleString("fa-IR")} مورد`;
+    counter.innerText = _tx(
+      "Showing {shown} of {total} items",
+      "نمایش {shown} از {total} مورد",
+      { shown: formatNumber(items.length), total: formatNumber(totalFiltered) }
+    );
   }
 
   if (!items || items.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted);">هیچ موردی در این لایه و فیلتر انتخابی یافت نشد.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:36px; color:var(--text-muted);">${_tx("No matching items found in this layer/filter.", "هیچ موردی در این لایه و فیلتر انتخابی یافت نشد.")}</td></tr>`;
     return;
   }
 
@@ -3707,44 +4134,40 @@ function renderArticleAuditTable(items, totalFiltered) {
     const actKey = String(item.action_key || "");
     let actionBadge = "";
     if (actKey === "KEEP_OPTIMIZE") {
-      actionBadge = `<span class="badge-status info" style="background:rgba(59,130,246,0.15); color:#2563eb; border:1px solid rgba(59,130,246,0.3); font-weight:700;">✅ نگه‌داری و بهینه‌سازی</span>`;
+      actionBadge = `<span class="badge-status info" style="background:rgba(59,130,246,0.15); color:#2563eb; border:1px solid rgba(59,130,246,0.3); font-weight:700;">${_tx("✅ Keep & Optimize", "✅ نگه‌داری و بهینه‌سازی")}</span>`;
     } else if (actKey === "CANNIBALIZATION_SPLIT") {
-      actionBadge = `<span class="badge-status active" style="background:rgba(16,185,129,0.15); color:#059669; border:1px solid rgba(16,185,129,0.3); font-weight:700;">⚡ تفکیک به لندینگ (301)</span>`;
+      actionBadge = `<span class="badge-status active" style="background:rgba(16,185,129,0.15); color:#059669; border:1px solid rgba(16,185,129,0.3); font-weight:700;">${_tx("⚡ Split to Landing (301)", "⚡ تفکیک به لندینگ (301)")}</span>`;
     } else if (actKey === "MERGE_301") {
-      actionBadge = `<span class="badge-status warning" style="background:rgba(245,158,11,0.15); color:#d97706; border:1px solid rgba(245,158,11,0.3); font-weight:700;">🔀 ادغام محتوایی (301)</span>`;
+      actionBadge = `<span class="badge-status warning" style="background:rgba(245,158,11,0.15); color:#d97706; border:1px solid rgba(245,158,11,0.3); font-weight:700;">${_tx("🔀 Content Merge (301)", "🔀 ادغام محتوایی (301)")}</span>`;
     } else if (actKey === "PROTECT_REVIEW") {
-      actionBadge = `<span class="badge-status" style="background:rgba(139,92,246,0.15); color:#7c3aed; border:1px solid rgba(139,92,246,0.3); font-weight:700;">🛡️ حفاظت / بررسی</span>`;
+      actionBadge = `<span class="badge-status" style="background:rgba(139,92,246,0.15); color:#7c3aed; border:1px solid rgba(139,92,246,0.3); font-weight:700;">${_tx("🛡️ Protect / Review", "🛡️ حفاظت / بررسی")}</span>`;
     } else if (actKey === "REMOVE_410") {
-      actionBadge = `<span class="badge-status failed" style="background:rgba(244,63,94,0.15); color:#e11d48; border:1px solid rgba(244,63,94,0.3); font-weight:700;">❌ حذف قطعی (410)</span>`;
+      actionBadge = `<span class="badge-status failed" style="background:rgba(244,63,94,0.15); color:#e11d48; border:1px solid rgba(244,63,94,0.3); font-weight:700;">${_tx("❌ Prune (410)", "❌ حذف قطعی (410)")}</span>`;
     } else {
-      actionBadge = `<span class="badge-status" style="background:rgba(100,116,139,0.15); color:#475569; border:1px solid rgba(100,116,139,0.3); font-weight:700;">🔧 اصلاح لینک مبدأ</span>`;
+      actionBadge = `<span class="badge-status" style="background:rgba(100,116,139,0.15); color:#475569; border:1px solid rgba(100,116,139,0.3); font-weight:700;">${_tx("🔧 Fix Source Link", "🔧 اصلاح لینک مبدأ")}</span>`;
     }
 
-    const segInfo = SEGMENT_BADGES[item.content_segment] || {
-      label: item.page_scope === "TRUE_BLOG" ? "مقاله وبلاگ" : (item.page_scope === "NON_BLOG_COMMERCIAL" ? "غیربلاگ تجاری" : "فنی/غیرصفحه"),
-      color: "#475569",
-      bg: "rgba(100,116,139,0.12)"
-    };
+    const segInfo = getArticleAuditSegmentBadge(item.content_segment, item.page_scope);
     const segChip = `<span style="display:inline-block; font-size:0.7rem; font-weight:700; padding:2px 7px; border-radius:4px; margin-bottom:4px; color:${segInfo.color}; background:${segInfo.bg};">${escapeHtml(segInfo.label)}</span>`;
 
     const statusCode = item.status_code;
     const statusColor = statusCode === 200 ? "#059669" : (statusCode === 301 ? "#d97706" : "#e11d48");
-    const statusPill = statusCode ? `<span style="display:inline-block; font-size:0.68rem; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(0,0,0,0.06); color:${statusColor}; margin-left:6px;">HTTP ${statusCode}</span>` : "";
+    const statusPill = statusCode ? `<span style="display:inline-block; font-size:0.68rem; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(0,0,0,0.06); color:${statusColor}; margin-inline-end:6px;">HTTP ${statusCode}</span>` : "";
 
     const impVal = Number(item.impressions || 0);
     const clkVal = Number(item.clicks || 0);
-    const posStr = item.avg_pos !== null && item.avg_pos !== undefined ? `رتبه ${Number(item.avg_pos).toLocaleString("fa-IR")}` : "";
+    const posStr = item.avg_pos !== null && item.avg_pos !== undefined ? _tx("Pos {p}", "رتبه {p}", { p: formatDecimal(Number(item.avg_pos), 1) }) : "";
     const gscHtml = (impVal > 0 || clkVal > 0)
-      ? `<div style="font-size:0.78rem; line-height:1.5;"><strong style="color:#059669;">${impVal.toLocaleString("fa-IR")}</strong> ایمپرشن<br><strong style="color:#0284c7;">${clkVal.toLocaleString("fa-IR")}</strong> کلیک${posStr ? `<br><span style="color:var(--text-muted);">${posStr}</span>` : ""}</div>`
-      : `<span style="color:var(--text-muted); font-size:0.78rem;">۰ / ۰</span>`;
+      ? `<div style="font-size:0.78rem; line-height:1.5;"><strong style="color:#059669;">${formatNumber(impVal)}</strong> ${_tx("impr.", "ایمپرشن")}<br><strong style="color:#0284c7;">${formatNumber(clkVal)}</strong> ${_tx("clicks", "کلیک")}${posStr ? `<br><span style="color:var(--text-muted);">${posStr}</span>` : ""}</div>`
+      : `<span style="color:var(--text-muted); font-size:0.78rem;">${formatNumber(0)} / ${formatNumber(0)}</span>`;
 
-    let volHtml = `<span style="color:var(--text-muted); font-size:0.78rem;" title="هنوز در ابزار حجم‌سنج استعلام نشده (NO_DATA)">استعلام‌نشده</span>`;
+    let volHtml = `<span style="color:var(--text-muted); font-size:0.78rem;" title="${_tx("Not yet queried in volume tool (NO_DATA)", "هنوز در ابزار حجم‌سنج استعلام نشده (NO_DATA)")}">${_tx("Unqueried", "استعلام‌نشده")}</span>`;
     if (item.search_volume !== null && item.search_volume !== undefined) {
       const sv = Number(item.search_volume);
       if (sv > 0) {
-        volHtml = `<div title="${escapeHtml(item.volume_provenance || "")}"><strong style="color:#2563eb; font-size:0.9rem;">${sv.toLocaleString("fa-IR")}</strong><div style="font-size:0.68rem; color:var(--text-muted);">جستجو/ماه</div></div>`;
+        volHtml = `<div title="${escapeHtml(item.volume_provenance || "")}"><strong style="color:#2563eb; font-size:0.9rem;">${formatNumber(sv)}</strong><div style="font-size:0.68rem; color:var(--text-muted);">${_tx("searches/mo", "جستجو/ماه")}</div></div>`;
       } else {
-        volHtml = `<span style="color:#94a3b8; font-size:0.76rem;" title="${escapeHtml(item.volume_provenance || "")}">۰ (ابزار)</span>`;
+        volHtml = `<span style="color:#94a3b8; font-size:0.76rem;" title="${escapeHtml(item.volume_provenance || "")}">${_tx("0 (Tool)", "۰ (ابزار)")}</span>`;
       }
     }
 
@@ -3770,16 +4193,16 @@ function renderArticleAuditTable(items, totalFiltered) {
 
     return `
       <tr>
-        <td style="text-align:center; color:var(--text-muted); font-size:0.8rem;">${(idx + 1).toLocaleString("fa-IR")}</td>
+        <td style="text-align:center; color:var(--text-muted); font-size:0.8rem;">${formatNumber(idx + 1)}</td>
         <td>
           ${segChip}
-          <div style="font-weight:600; color:var(--text-main); margin-bottom:4px; font-size:0.86rem; word-break:break-word;">${escapeHtml(item.title || "بدون عنوان")}</div>
-          ${item.topic_query ? `<div style="font-size:0.74rem; color:#60a5fa; word-break:break-word;">کوئری موضوع: ${escapeHtml(item.topic_query)}</div>` : ""}
+          <div style="font-weight:600; color:var(--text-main); margin-bottom:4px; font-size:0.86rem; word-break:break-word;">${escapeHtml(item.title || _tx("Untitled", "بدون عنوان"))}</div>
+          ${item.topic_query ? `<div style="font-size:0.74rem; color:#60a5fa; word-break:break-word;">${_tx("Topic query:", "کوئری موضوع:")} ${escapeHtml(item.topic_query)}</div>` : ""}
           ${item.top_queries ? `<div style="font-size:0.72rem; color:var(--text-muted); word-break:break-word; margin-top:2px;">GSC: ${escapeHtml(item.top_queries)}</div>` : ""}
         </td>
         <td>
           <div style="margin-bottom:3px;">${statusPill}</div>
-          <a href="${encodeURI(item.url || "")}" target="_blank" style="color:var(--accent-blue); font-size:0.79rem; text-decoration:none; word-break:break-all;" title="مشاهده صفحه زنده">
+          <a href="${encodeURI(item.url || "")}" target="_blank" style="color:var(--accent-blue); font-size:0.79rem; text-decoration:none; word-break:break-all;" title="${_tx("View live page", "مشاهده صفحه زنده")}">
             ${escapeHtml(decodedUrl)} ↗
           </a>
         </td>
@@ -3814,7 +4237,7 @@ function initArticleAuditListeners() {
       ArticleAuditState.currentAction = "ALL";
       actionButtons.forEach(ab => ab.classList.toggle("active", ab.dataset.action === "ALL"));
       if (scopeBanner) {
-        scopeBanner.innerText = SCOPE_LABELS_FA[ArticleAuditState.currentScope] || "";
+        scopeBanner.innerText = getArticleAuditScopeLabel(ArticleAuditState.currentScope);
       }
       fetchArticleAuditItems(State.activeTenant);
     });
@@ -3852,19 +4275,20 @@ function initArticleAuditListeners() {
 
   if (btnOpenModal && modal) {
     btnOpenModal.addEventListener("click", async () => {
+      if (!State.activeTenant) return;
       modal.style.display = "flex";
       if (reportContent) {
-        reportContent.innerHTML = "در حال بارگذاری گزارش استراتژیک مارک‌داون...";
+        reportContent.innerHTML = _tx("Loading strategic Markdown report...", "در حال بارگذاری گزارش استراتژیک مارک‌داون...");
         try {
-          const res = await fetch(`/api/v1/projects/${State.activeTenant}/article-audit/report-md`);
+          const res = await fetch(`/api/v1/projects/${encodeURIComponent(State.activeTenant)}/article-audit/report-md`);
           if (res.ok) {
             const mdText = await res.text();
-            reportContent.innerHTML = `<pre style="white-space:pre-wrap; font-family:inherit; direction:rtl; text-align:right;">${escapeHtml(mdText)}</pre>`;
+            reportContent.innerHTML = `<pre dir="auto" style="white-space:pre-wrap; font-family:inherit; text-align:start;">${escapeHtml(mdText)}</pre>`;
           } else {
-            reportContent.innerHTML = "گزارش مارک‌داون برای این کلاینت یافت نشد.";
+            reportContent.innerHTML = _tx("Markdown report not found for this project.", "گزارش مارک‌داون برای این پروژه یافت نشد.");
           }
         } catch (err) {
-          reportContent.innerHTML = "خطا در دریافت متن گزارش.";
+          reportContent.innerHTML = _tx("Failed to fetch report text.", "خطا در دریافت متن گزارش.");
         }
       }
     });
@@ -3905,7 +4329,7 @@ function _renderClickableUrlHtml(url, showCopy = true) {
   return `
     <div class="brief-link-cell">
       <a href="${escapeHtml(raw)}" target="_blank" rel="noopener noreferrer" class="link-external brief-url-link" dir="ltr">${escapeHtml(pretty)}&#8288;&#8239;↗</a>
-      ${showCopy ? `<button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(pretty)}">کپی لینک</button>` : ""}
+      ${showCopy ? `<button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(pretty)}">${_tx("Copy Link", "کپی لینک")}</button>` : ""}
     </div>
   `;
 }
@@ -3954,7 +4378,7 @@ function _renderInboundLinkItemHtml(item) {
   return `
     <li class="brief-inbound-item">
       <div>${_linkifyMixedTextHtml(rawStr)}</div>
-      ${copyUrl ? `<button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(copyUrl)}">کپی لینک</button>` : ""}
+      ${copyUrl ? `<button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(copyUrl)}">${_tx("Copy Link", "کپی لینک")}</button>` : ""}
     </li>
   `;
 }
@@ -3978,8 +4402,13 @@ function _briefActionBadgeClass(action) {
 }
 
 async function refreshContentBriefsBadge() {
+  if (!State.activeTenant) {
+    const badge = document.getElementById("contentBriefsBadge");
+    if (badge) badge.style.display = "none";
+    return;
+  }
   try {
-    const t = State.activeTenant || "demo_tenant";
+    const t = State.activeTenant;
     const res = await fetch(`/api/v1/projects/${encodeURIComponent(t)}/content-briefs`);
     if (!res.ok) return;
     const data = await res.json();
@@ -4000,11 +4429,18 @@ async function refreshContentBriefsBadge() {
 
 async function loadContentBriefs() {
   initContentBriefsListeners();
-  const t = State.activeTenant || "demo_tenant";
   const listWrap = document.getElementById("briefsListContainer");
   const readerWrap = document.getElementById("briefInlineReader");
+  if (!State.activeTenant) {
+    if (listWrap) {
+      listWrap.innerHTML = `<div class="brief-empty-state"><h4>${_tx("No Active Project Selected", "هیچ پروژه‌ای انتخاب نشده است")}</h4><p>${_tx("Create or select a project to inspect content briefs.", "برای مشاهده بریف‌های محتوایی، یک پروژه انتخاب یا ایجاد کنید.")}</p></div>`;
+    }
+    if (readerWrap) readerWrap.style.display = "none";
+    return;
+  }
+  const t = State.activeTenant;
   if (listWrap) {
-    listWrap.innerHTML = `<div class="brief-empty-state">در حال بارگذاری بریف‌های محتوایی...</div>`;
+    listWrap.innerHTML = `<div class="brief-empty-state">${_tx("Loading content briefs...", "در حال بارگذاری بریف‌های محتوایی...")}</div>`;
   }
 
   try {
@@ -4025,14 +4461,16 @@ async function loadContentBriefs() {
     const totalAll = Number(data.total_briefs || 0);
     ContentBriefsState.totalAll = totalAll;
     const totalBadge = document.getElementById("briefsTotalBadge");
-    if (totalBadge) totalBadge.textContent = `${formatNumber(totalAll)} بریف ثبت‌شده`;
+    if (totalBadge) {
+      totalBadge.textContent = _tx("{n} saved briefs", "{n} بریف ثبت‌شده", { n: formatNumber(totalAll) });
+    }
 
     const btnAllZip = document.getElementById("btnDownloadAllBriefsZip");
     if (btnAllZip) {
       btnAllZip.disabled = totalAll === 0;
       btnAllZip.textContent = totalAll > 0
-        ? `دانلود همه بریف‌ها (${formatNumber(totalAll)} فایل ZIP)`
-        : "دانلود همه بریف‌ها (ZIP)";
+        ? _tx("Download All Briefs ({n} ZIP)", "دانلود همه بریف‌ها ({n} فایل ZIP)", { n: formatNumber(totalAll) })
+        : _tx("Download All Briefs (ZIP)", "دانلود همه بریف‌ها (ZIP)");
     }
 
     const sideBadge = document.getElementById("contentBriefsBadge");
@@ -4059,10 +4497,17 @@ async function loadContentBriefs() {
   } catch (err) {
     console.error("Error loading content briefs:", err);
     if (listWrap) {
-      listWrap.innerHTML = `<div class="brief-empty-state"><h4>خطا در دریافت بریف‌های محتوایی</h4><p>لطفاً دوباره تلاش کنید.</p></div>`;
+      listWrap.innerHTML = `<div class="brief-empty-state"><h4>${_tx("Error loading content briefs", "خطا در دریافت بریف‌های محتوایی")}</h4><p>${_tx("Please try again.", "لطفاً دوباره تلاش کنید.")}</p></div>`;
     }
     if (readerWrap) readerWrap.style.display = "none";
   }
+}
+
+function _getLocalizedBriefCategoryLabel(cat) {
+  if (!cat) return _tx("this section", "این بخش");
+  const isFa = _isRtl();
+  if (isFa) return cat.label_fa || cat.label_en || cat.label || cat.key;
+  return cat.label_en || cat.label || cat.label_fa || cat.key;
 }
 
 function renderContentBriefCategories() {
@@ -4079,17 +4524,27 @@ function renderContentBriefCategories() {
   const activeCat = cats.find(c => c.key === ContentBriefsState.category);
   const descEl = document.getElementById("briefCategoryDesc");
   if (descEl && activeCat) {
-    descEl.textContent = activeCat.description || "";
+    const fallbackDescEn = {
+      articles: "SEO & editorial optimization briefs for blog articles and informational guides.",
+      services: "Conversion-focused landing briefs for core service & commercial pages.",
+      brands: "Brand & sub-category landing briefs mapped to specific offerings.",
+      subservices: "Granular problem, modifier, and model landing briefs.",
+    };
+    descEl.textContent = _isRtl()
+      ? (activeCat.description || activeCat.description_fa || "")
+      : (activeCat.description_en || fallbackDescEn[activeCat.key] || activeCat.description || "");
   }
 
   const btnCatZip = document.getElementById("btnDownloadCategoryBriefsZip");
   if (btnCatZip) {
     const visibleCount = (ContentBriefsState.briefs || []).length;
     btnCatZip.disabled = visibleCount === 0;
-    const scopeLabel = ContentBriefsState.search ? "نتایج فیلترشده" : "این دسته";
+    const scopeLabel = ContentBriefsState.search
+      ? _tx("Filtered Results", "نتایج فیلترشده")
+      : _tx("This Category", "این دسته");
     btnCatZip.textContent = visibleCount > 0
-      ? `دانلود کلی ${scopeLabel} (${formatNumber(visibleCount)} فایل ZIP)`
-      : "دانلود کلی این دسته (۰ فایل)";
+      ? _tx("Download {scope} ({n} ZIP)", "دانلود کلی {scope} ({n} فایل ZIP)", { scope: scopeLabel, n: formatNumber(visibleCount) })
+      : _tx("Download Category (0 files)", "دانلود کلی این دسته (۰ فایل)");
   }
 }
 
@@ -4099,12 +4554,12 @@ function renderContentBriefsList() {
 
   const items = ContentBriefsState.briefs || [];
   const activeCat = (ContentBriefsState.categories || []).find(c => c.key === ContentBriefsState.category);
-  const catLabel = activeCat ? activeCat.label_fa : "این بخش";
+  const catLabel = _getLocalizedBriefCategoryLabel(activeCat);
 
   if (items.length === 0) {
     const emptyMsg = ContentBriefsState.search
-      ? `هیچ بریفی با عبارت «${escapeHtml(ContentBriefsState.search)}» در بخش «${escapeHtml(catLabel)}» یافت نشد.`
-      : `هنوز بریفی در بخش «${escapeHtml(catLabel)}» ثبت نشده است`;
+      ? _tx('No briefs matching "{q}" found in "{cat}".', 'هیچ بریفی با عبارت «{q}» در بخش «{cat}» یافت نشد.', { q: escapeHtml(ContentBriefsState.search), cat: escapeHtml(catLabel) })
+      : _tx('No briefs saved in "{cat}" yet', 'هنوز بریفی در بخش «{cat}» ثبت نشده است', { cat: escapeHtml(catLabel) });
     container.innerHTML = `
       <div class="brief-empty-state">
         <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -4112,24 +4567,27 @@ function renderContentBriefsList() {
           <polyline points="14 2 14 8 20 8"></polyline>
         </svg>
         <h4>${emptyMsg}</h4>
-        <p>بریف‌های صفحات این دسته پس از تکمیل در همین بخش نمایش داده می‌شوند تا بتوانید مستقیماً در پنل مطالعه کنید یا فایل Word مخصوص نویسنده بسازید.</p>
+        <p>${_tx("Page briefs for this category will appear here once generated so you can inspect them inline or export writer-ready Word (.docx) files.", "بریف‌های صفحات این دسته پس از تکمیل در همین بخش نمایش داده می‌شوند تا بتوانید مستقیماً در پنل مطالعه کنید یا فایل Word مخصوص نویسنده بسازید.")}</p>
       </div>
     `;
     return;
   }
 
+  const isFa = _isRtl();
   container.innerHTML = `<div class="brief-list-grid">` + items.map(item => {
     const isActive = item.brief_id === ContentBriefsState.activeBriefId;
     let decodedUrl = item.target_url || "";
     try { decodedUrl = decodeURI(decodedUrl); } catch (e) {}
+    const typeBadge = isFa ? (item.brief_type_label_fa || item.brief_type) : (item.brief_type_label_en || item.brief_type);
+    const statusBadge = isFa ? (item.status_label_fa || item.status) : (item.status_label_en || item.status);
 
     return `
       <article class="brief-card ${isActive ? "active" : ""}" data-brief-id="${escapeHtml(item.brief_id)}">
         <div class="brief-card-main">
           <div class="brief-card-head">
             <div class="brief-card-title">${escapeHtml(item.title)}</div>
-            <span class="badge-status optimize">${escapeHtml(item.brief_type_label_fa || item.brief_type)}</span>
-            <span class="badge-status active">${escapeHtml(item.status_label_fa || item.status)}</span>
+            <span class="badge-status optimize">${escapeHtml(typeBadge)}</span>
+            <span class="badge-status active">${escapeHtml(statusBadge)}</span>
             <span class="badge-status high">${escapeHtml(item.priority || "HIGH")}</span>
           </div>
 
@@ -4138,19 +4596,19 @@ function renderContentBriefsList() {
           </div>
 
           <div class="brief-card-meta">
-            <span>کلمه اصلی: <strong>${escapeHtml(item.primary_keyword)}</strong></span>
-            <span>ایمپرشن ۱۶ماهه: <strong>${formatNumber(item.impressions_16m || 0)}</strong></span>
-            <span>کلیک: <strong>${formatNumber(item.clicks_16m || 0)}</strong></span>
-            ${item.avg_position ? `<span>رتبه: <strong>${formatNumber(item.avg_position)}</strong></span>` : ""}
+            <span>${_tx("Primary keyword:", "کلمه اصلی:")} <strong>${escapeHtml(item.primary_keyword)}</strong></span>
+            <span>${_tx("16m Impressions:", "ایمپرشن ۱۶ماهه:")} <strong>${formatNumber(item.impressions_16m || 0)}</strong></span>
+            <span>${_tx("Clicks:", "کلیک:")} <strong>${formatNumber(item.clicks_16m || 0)}</strong></span>
+            ${item.avg_position ? `<span>${_tx("Position:", "رتبه:")} <strong>${formatDecimal(item.avg_position, 1)}</strong></span>` : ""}
           </div>
         </div>
 
         <div class="brief-card-actions">
           <button type="button" class="btn btn-secondary btn-sm btn-open-brief" data-brief-id="${escapeHtml(item.brief_id)}">
-            ${isActive ? "بستن بریف ×" : "مشاهده بریف"}
+            ${isActive ? _tx("Close Brief ×", "بستن بریف ×") : _tx("View Brief", "مشاهده بریف")}
           </button>
           <button type="button" class="btn btn-secondary btn-sm btn-dl-brief-docx" data-brief-id="${escapeHtml(item.brief_id)}">
-            دانلود Word (.docx)
+            ${_tx("Download Word (.docx)", "دانلود Word (.docx)")}
           </button>
         </div>
       </article>
@@ -4190,8 +4648,8 @@ function renderContentBriefsList() {
 }
 
 async function openContentBrief(briefId, scrollIntoView = false) {
-  if (!briefId) return;
-  const t = State.activeTenant || "demo_tenant";
+  if (!briefId || !State.activeTenant) return;
+  const t = State.activeTenant;
   const readerWrap = document.getElementById("briefInlineReader");
   const contentEl = document.getElementById("briefReaderContent");
 
@@ -4203,7 +4661,7 @@ async function openContentBrief(briefId, scrollIntoView = false) {
 
   if (readerWrap) readerWrap.style.display = "block";
   if (contentEl) {
-    contentEl.innerHTML = `<div class="brief-empty-state">در حال دریافت جزئیات بریف...</div>`;
+    contentEl.innerHTML = `<div class="brief-empty-state">${_tx("Loading brief details...", "در حال دریافت جزئیات بریف...")}</div>`;
   }
 
   try {
@@ -4218,7 +4676,7 @@ async function openContentBrief(briefId, scrollIntoView = false) {
   } catch (err) {
     console.error("Error loading brief detail:", err);
     if (contentEl) {
-      contentEl.innerHTML = `<div class="brief-empty-state"><h4>خطا در بارگذاری بریف</h4><p>اطلاعات این بریف قابل دریافت نیست.</p></div>`;
+      contentEl.innerHTML = `<div class="brief-empty-state"><h4>${_tx("Error loading brief", "خطا در بارگذاری بریف")}</h4><p>${_tx("Unable to retrieve brief payload.", "اطلاعات این بریف قابل دریافت نیست.")}</p></div>`;
     }
   }
 }
@@ -4231,6 +4689,7 @@ function renderBriefReader() {
   const payload = ContentBriefsState.activeBriefPayload;
   if (!payload || !payload.brief) return;
 
+  const isFa = _isRtl();
   const brief = payload.brief;
   const isLandingBrief = _briefIsLanding(brief);
   const writer = brief.writer_brief || {};
@@ -4251,37 +4710,48 @@ function renderBriefReader() {
   const sec2Tab = document.querySelector('.brief-mode-btn[data-bmode="writer"]');
 
   if (titleEl) {
-    titleEl.textContent = brief.title || landingId.primary_keyword || writer.primary_keyword || "بریف محتوایی";
+    titleEl.textContent = brief.title || landingId.primary_keyword || writer.primary_keyword || _tx("Content Brief", "بریف محتوایی");
   }
   if (urlEl) {
     urlEl.href = brief.target_url || "#";
     urlEl.innerHTML = `<span dir="ltr" style="unicode-bidi:plaintext;">${escapeHtml(decodedUrl)}</span> ↗`;
   }
   if (badgesEl) {
+    const typeLbl = isFa ? (brief.brief_type_label_fa || brief.brief_type) : (brief.brief_type_label_en || brief.brief_type);
+    const catLbl = isFa ? (brief.category_label_fa || brief.category) : (brief.category_label_en || brief.category);
+    const stLbl = isFa ? (brief.status_label_fa || brief.status) : (brief.status_label_en || brief.status);
     badgesEl.innerHTML = `
-      <span class="badge-status optimize">${escapeHtml(brief.brief_type_label_fa || brief.brief_type)}</span>
-      <span class="badge-status active">${escapeHtml(brief.category_label_fa || brief.category)}</span>
-      <span class="badge-status high">${escapeHtml(brief.status_label_fa || brief.status)}</span>
+      <span class="badge-status optimize">${escapeHtml(typeLbl)}</span>
+      <span class="badge-status active">${escapeHtml(catLbl)}</span>
+      <span class="badge-status high">${escapeHtml(stLbl)}</span>
       ${(brief.data_provenance || []).map(p => getProvenanceHtml(p)).join("")}
     `;
   }
   if (sec2Tab) {
-    sec2Tab.textContent = isLandingBrief ? "بریف نویسنده لندینگ (بخش ۲)" : "بریف مخصوص نویسنده (بخش ۲)";
+    sec2Tab.textContent = isLandingBrief
+      ? _tx("Landing Writer Brief (Section 2)", "بریف نویسنده لندینگ (بخش ۲)")
+      : _tx("Writer Brief (Section 2)", "بریف مخصوص نویسنده (بخش ۲)");
   }
   if (copyBtn) {
-    copyBtn.textContent = isLandingBrief ? "کپی بریف نویسنده لندینگ" : "کپی متن نویسنده";
+    copyBtn.textContent = isLandingBrief
+      ? _tx("Copy Landing Writer Brief", "کپی بریف نویسنده لندینگ")
+      : _tx("Copy Writer Text", "کپی متن نویسنده");
   }
   if (docxBtn && !docxBtn.disabled) {
-    docxBtn.textContent = isLandingBrief ? "ساخت و دانلود فایل Word لندینگ (.docx)" : "ساخت و دانلود فایل Word نویسنده (.docx)";
+    docxBtn.textContent = isLandingBrief
+      ? _tx("Generate & Download Landing Word (.docx)", "ساخت و دانلود فایل Word لندینگ (.docx)")
+      : _tx("Generate & Download Writer Word (.docx)", "ساخت و دانلود فایل Word نویسنده (.docx)");
   }
   if (docxBadge) {
     if (payload.docx_generated) {
       const kb = Math.max(1, Math.round((payload.docx_size_bytes || 0) / 1024));
       docxBadge.className = "badge-status active";
-      docxBadge.textContent = `فایل Word آماده (${formatNumber(kb)} کیلوبایت)`;
+      docxBadge.textContent = _tx("Word Ready ({kb} KB)", "فایل Word آماده ({kb} کیلوبایت)", { kb: formatNumber(kb) });
     } else {
       docxBadge.className = "badge-status";
-      docxBadge.textContent = isLandingBrief ? "آماده تولید فایل Word لندینگ" : "آماده تولید فایل Word نویسنده";
+      docxBadge.textContent = isLandingBrief
+        ? _tx("Ready to generate landing Word file", "آماده تولید فایل Word لندینگ")
+        : _tx("Ready to generate writer Word file", "آماده تولید فایل Word نویسنده");
     }
   }
 
@@ -4308,25 +4778,25 @@ function renderBriefReader() {
     btn.addEventListener("click", () => {
       const txt = btn.getAttribute("data-copy-text") || "";
       navigator.clipboard.writeText(txt).then(() => {
-        showToast("در کلیپ‌بورد کپی شد.");
-      }).catch(() => showToast("خطا در کپی متن.", "error"));
+        showToast(_tx("Copied to clipboard.", "در کلیپ‌بورد کپی شد."));
+      }).catch(() => showToast(_tx("Copy failed.", "خطا در کپی متن."), "error"));
     });
   });
 }
 
 function _cleanBroadSearchIntent(rawIntent) {
   const txt = String(rawIntent || "").trim();
-  if (!txt) return "اطلاعاتی (Informational)";
-  if (txt.includes("تراکنشی") || txt.includes("Transactional")) return "تراکنشی / خدماتی محلی (Transactional)";
-  if (txt.includes("راهنمای خرید") || txt.includes("خرید")) return "اطلاعاتی / راهنمای خرید (Informational)";
-  if (txt.includes("تجاری") || txt.includes("خدماتی")) return "تجاری / خدماتی (Commercial)";
-  if (txt.includes("اطلاعاتی") || txt.includes("Informational")) return "اطلاعاتی (Informational)";
+  if (!txt) return _tx("Informational", "اطلاعاتی (Informational)");
+  if (txt.includes("تراکنشی") || txt.includes("Transactional")) return _tx("Transactional / Local Service", "تراکنشی / خدماتی محلی (Transactional)");
+  if (txt.includes("راهنمای خرید") || txt.includes("خرید")) return _tx("Informational / Buying Guide", "اطلاعاتی / راهنمای خرید (Informational)");
+  if (txt.includes("تجاری") || txt.includes("خدماتی") || txt.includes("Commercial")) return _tx("Commercial / Service", "تجاری / خدماتی (Commercial)");
+  if (txt.includes("اطلاعاتی") || txt.includes("Informational")) return _tx("Informational", "اطلاعاتی (Informational)");
   return txt.split("همراه")[0].trim();
 }
 
 function _cleanPageType(rawType) {
   const txt = String(rawType || "").trim();
-  if (!txt || txt.includes("مقاله وبلاگ")) return "مقاله وبلاگ";
+  if (!txt || txt.includes("مقاله وبلاگ")) return _tx("Blog Article", "مقاله وبلاگ");
   return txt;
 }
 
@@ -4350,17 +4820,16 @@ function renderBriefWriterSectionHtml(brief, writer) {
   const rawPageUrl = pf.url_slug || brief.target_url || "-";
   const slugDisplay = _formatDisplayUrl(rawPageUrl);
 
-  // 1. Page Facts Table (Strict 9-row owner-approved v3.0 standard — articles only)
   const pageFactsRows = [
-    { label: "نوع صفحه", val: _cleanPageType(pf.page_type || brief.brief_type_label_fa || "مقاله وبلاگ") },
-    { label: "کلمه کلیدی اصلی", val: primaryKw, bold: true },
-    { label: "کلمات کلیدی فرعی", val: secKws.join(" · ") || "-" },
+    { label: _tx("Page Type", "نوع صفحه"), val: _cleanPageType(pf.page_type || (_isRtl() ? brief.brief_type_label_fa : brief.brief_type_label_en) || _tx("Blog Article", "مقاله وبلاگ")) },
+    { label: _tx("Primary Keyword", "کلمه کلیدی اصلی"), val: primaryKw, bold: true },
+    { label: _tx("Secondary Keywords", "کلمات کلیدی فرعی"), val: secKws.join(" · ") || "-" },
     { label: "SEO Title", val: titleVal, copy: titleVal, bold: true },
     { label: "Meta Description", val: metaVal, copy: metaVal },
-    { label: "H1 (تیتر اصلی صفحه)", val: h1Val, copy: h1Val, bold: true },
-    { label: "آدرس صفحه (URL)", val: slugDisplay, rawUrl: rawPageUrl, copy: /^https?:\/\//i.test(rawPageUrl) ? slugDisplay : "", ltr: true },
-    { label: "نیت جستجو (Search Intent)", val: _cleanBroadSearchIntent(pf.search_intent || writer.search_intent_closing || "") },
-    { label: "مخاطبان هدف (Readers)", val: pf.readers || "-" },
+    { label: _tx("H1 (Main Heading)", "H1 (تیتر اصلی صفحه)"), val: h1Val, copy: h1Val, bold: true },
+    { label: _tx("Page URL", "آدرس صفحه (URL)"), val: slugDisplay, rawUrl: rawPageUrl, copy: /^https?:\/\//i.test(rawPageUrl) ? slugDisplay : "", ltr: true },
+    { label: _tx("Search Intent", "نیت جستجو (Search Intent)"), val: _cleanBroadSearchIntent(pf.search_intent || writer.search_intent_closing || "") },
+    { label: _tx("Target Readers", "مخاطبان هدف (Readers)"), val: pf.readers || "-" },
   ];
 
   const pageFactsTableHtml = pageFactsRows.map(r => `
@@ -4368,12 +4837,11 @@ function renderBriefWriterSectionHtml(brief, writer) {
       <td style="width:210px;"><strong>${escapeHtml(r.label)}</strong></td>
       <td>${r.ltr ? (/^https?:\/\//i.test(r.rawUrl || "") ? _renderClickableUrlHtml(r.rawUrl, false) : `<bdi dir="ltr">${escapeHtml(r.val)}</bdi>`) : (r.bold ? `<strong>${escapeHtml(r.val)}</strong>` : escapeHtml(r.val))}</td>
       <td style="width:74px; text-align:center;">
-        ${r.copy ? `<button type="button" class="btn btn-secondary btn-xs" data-copy-text="${escapeHtml(r.copy)}">کپی</button>` : "-"}
+        ${r.copy ? `<button type="button" class="btn btn-secondary btn-xs" data-copy-text="${escapeHtml(r.copy)}">${_tx("Copy", "کپی")}</button>` : "-"}
       </td>
     </tr>
   `).join("");
 
-  // 2. Clean Heading Structure (Only 'مقدمه' and tables retain bullets; strip repeat H1)
   const outlineSections = (writer.outline_sections || []).filter(sec => {
     const h = String(sec.heading || "").trim();
     return !(h.startsWith("H1 ") || h.startsWith("H1—") || h.startsWith("H1 —"));
@@ -4381,7 +4849,7 @@ function renderBriefWriterSectionHtml(brief, writer) {
   const outlineHtml = outlineSections.length > 0 ? outlineSections.map(sec => {
     const rawH = String(sec.heading || "").trim();
     const isIntro = rawH.includes("Intro") || rawH.startsWith("مقدمه");
-    const cleanH = isIntro ? "مقدمه" : rawH;
+    const cleanH = isIntro ? _tx("Introduction", "مقدمه") : rawH;
     const hasTable = !!(sec.embedded_table && (sec.embedded_table.rows || []).length > 0);
     const bulletsHtml = (isIntro || hasTable) ? (sec.bullets || []).map(b => `<li>${escapeHtml(b)}</li>`).join("") : "";
     let tableHtml = "";
@@ -4403,7 +4871,7 @@ function renderBriefWriterSectionHtml(brief, writer) {
     return `
       <div class="brief-instruction-card" style="padding:${(bulletsHtml || tableHtml) ? "12px 14px" : "8px 14px"};">
         <div class="brief-instruction-head">
-          <strong>${/^[A-Za-z]/.test(cleanH) ? "\u200f" : ""}${escapeHtml(cleanH)}${sec.action ? ` - [${escapeHtml(sec.action)}]` : ""}</strong>
+          <strong>${(_isRtl() && /^[A-Za-z]/.test(cleanH)) ? "\u200f" : ""}${escapeHtml(cleanH)}${sec.action ? ` - [${escapeHtml(sec.action)}]` : ""}</strong>
         </div>
         ${bulletsHtml ? `<ul class="brief-list" style="margin-top:6px;">${bulletsHtml}</ul>` : ""}
         ${tableHtml}
@@ -4415,20 +4883,18 @@ function renderBriefWriterSectionHtml(brief, writer) {
     </div>
   `).join("");
 
-  // 3. FAQs (Questions only without trailing colons — writer writes answers organically)
   const faqsHtml = (writer.faqs || []).map(f => {
     const q = (typeof f === "string" ? f : (f.question || "")).trim().replace(/:+$/, "").trim();
     return q ? `<li>${escapeHtml(q)}</li>` : "";
   }).join("");
 
-  // 4. Internal Links (Single unified 3-column table of writer-usable outbound anchors ONLY; no inbound/removals/old anchors)
   const unifiedLinkRows = [];
   (writer.internal_links_to_add || []).forEach(l => {
     unifiedLinkRows.push({
       displayAnchor: l.anchor_text || "",
       copyAnchor: l.anchor_text || "",
       dest: l.destination || "",
-      status: "لینک جدید (افزودن)",
+      status: _tx("New Link (Add)", "لینک جدید (افزودن)"),
     });
   });
   (writer.internal_links_to_keep || []).forEach(l => {
@@ -4436,7 +4902,7 @@ function renderBriefWriterSectionHtml(brief, writer) {
       displayAnchor: l.anchor_text || "",
       copyAnchor: l.anchor_text || "",
       dest: l.destination || "",
-      status: "حفظ لینک موجود",
+      status: _tx("Keep Existing Link", "حفظ لینک موجود"),
     });
   });
   (writer.internal_links_to_edit || []).forEach(l => {
@@ -4446,7 +4912,7 @@ function renderBriefWriterSectionHtml(brief, writer) {
       displayAnchor: newA,
       copyAnchor: newA,
       dest: l.destination || "",
-      status: "ویرایش لینک",
+      status: _tx("Edit Link", "ویرایش لینک"),
     });
   });
 
@@ -4455,7 +4921,7 @@ function renderBriefWriterSectionHtml(brief, writer) {
       <td>
         <div class="brief-anchor-cell">
           <strong>${escapeHtml(r.displayAnchor)}</strong>
-          ${r.copyAnchor ? `<button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(r.copyAnchor)}">کپی انکر</button>` : ""}
+          ${r.copyAnchor ? `<button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(r.copyAnchor)}">${_tx("Copy Anchor", "کپی انکر")}</button>` : ""}
         </div>
       </td>
       <td>${_renderClickableUrlHtml(r.dest, true)}</td>
@@ -4463,7 +4929,6 @@ function renderBriefWriterSectionHtml(brief, writer) {
     </tr>
   `).join("");
 
-  // 5. Anti-overlap boundaries (Page titles/topics only, zero URLs)
   const overlapHtml = (writer.do_not_overlap_with || [])
     .map(x => _stripUrlsForAntiOverlap(x))
     .filter(Boolean)
@@ -4471,14 +4936,14 @@ function renderBriefWriterSectionHtml(brief, writer) {
     .join("");
 
   let secIdx = 1;
-  const secFactsTitle = `${formatNumber(secIdx++)}. مشخصات صفحه و راهنمای اجرا`;
-  const secOutlineTitle = `${formatNumber(secIdx++)}. ساختار هدینگ‌ها`;
-  const secFaqTitle = faqsHtml ? `${formatNumber(secIdx++)}. سوالات متداول (FAQs)` : "";
-  const secLinksTitle = unifiedLinksTableHtml ? `${formatNumber(secIdx++)}. لینک‌سازی داخلی` : "";
-  const secOverlapTitle = overlapHtml ? `${formatNumber(secIdx++)}. تداخل ممنوع با این صفحات` : "";
+  const secFactsTitle = `${formatNumber(secIdx++)}. ${_tx("Page Facts & Execution Guide", "مشخصات صفحه و راهنمای اجرا")}`;
+  const secOutlineTitle = `${formatNumber(secIdx++)}. ${_tx("Heading Structure", "ساختار هدینگ‌ها")}`;
+  const secFaqTitle = faqsHtml ? `${formatNumber(secIdx++)}. ${_tx("Frequently Asked Questions (FAQs)", "سوالات متداول (FAQs)")}` : "";
+  const secLinksTitle = unifiedLinksTableHtml ? `${formatNumber(secIdx++)}. ${_tx("Internal Linking", "لینک‌سازی داخلی")}` : "";
+  const secOverlapTitle = overlapHtml ? `${formatNumber(secIdx++)}. ${_tx("Do Not Overlap With These Pages", "تداخل ممنوع با این صفحات")}` : "";
 
   return `<div class="brief-writer-monochrome">
-    <div class="brief-section-divider">بخش ۲ — بریف اجرایی نویسنده</div>
+    <div class="brief-section-divider">${_tx("Section 2 — Writer Execution Brief", "بخش ۲ — بریف اجرایی نویسنده")}</div>
 
     <div class="brief-block">
       <div class="brief-block-header">
@@ -4488,9 +4953,9 @@ function renderBriefWriterSectionHtml(brief, writer) {
         <table class="data-table">
           <thead>
             <tr>
-              <th>فیلد</th>
-              <th>مقدار و راهنما</th>
-              <th style="width:74px; text-align:center;">کپی</th>
+              <th>${_tx("Field", "فیلد")}</th>
+              <th>${_tx("Value & Guidance", "مقدار و راهنما")}</th>
+              <th style="width:74px; text-align:center;">${_tx("Copy", "کپی")}</th>
             </tr>
           </thead>
           <tbody>${pageFactsTableHtml}</tbody>
@@ -4522,9 +4987,9 @@ function renderBriefWriterSectionHtml(brief, writer) {
         <table class="data-table">
           <thead>
             <tr>
-              <th>انکرتکست</th>
-              <th>صفحه مقصد واقعی (کلیک و کپی)</th>
-              <th style="width:140px;">وضعیت</th>
+              <th>${_tx("Anchor Text", "انکرتکست")}</th>
+              <th>${_tx("Target Page (Click & Copy)", "صفحه مقصد واقعی (کلیک و کپی)")}</th>
+              <th style="width:140px;">${_tx("Status", "وضعیت")}</th>
             </tr>
           </thead>
           <tbody>${unifiedLinksTableHtml}</tbody>
@@ -4549,15 +5014,15 @@ function renderBriefLandingSectionHtml(brief, lb) {
   const secKws = idSpec.secondary_keywords || lb.secondary_keywords || [];
 
   const identityRows = [
-    { label: "نوع صفحه", val: idSpec.page_type || brief.brief_type_label_fa || "لندینگ خدمات (تراکنشی)" },
-    { label: "کلمه کلیدی اصلی", val: idSpec.primary_keyword || "-", bold: true },
-    { label: "کلمات کلیدی فرعی", val: secKws.join(" · ") || "-" },
+    { label: _tx("Page Type", "نوع صفحه"), val: idSpec.page_type || (_isRtl() ? brief.brief_type_label_fa : brief.brief_type_label_en) || _tx("Service Landing (Transactional)", "لندینگ خدمات (تراکنشی)") },
+    { label: _tx("Primary Keyword", "کلمه کلیدی اصلی"), val: idSpec.primary_keyword || "-", bold: true },
+    { label: _tx("Secondary Keywords", "کلمات کلیدی فرعی"), val: secKws.join(" · ") || "-" },
     { label: "SEO Title", val: idSpec.seo_title || "", copy: idSpec.seo_title || "", bold: true },
     { label: "Meta Description", val: idSpec.meta_description || "", copy: idSpec.meta_description || "" },
-    { label: "H1 (تیتر اصلی صفحه)", val: idSpec.h1 || "", copy: idSpec.h1 || "", bold: true },
-    { label: "آدرس صفحه (URL)", val: slugDisplay, rawUrl: rawPageUrl, copy: /^https?:\/\//i.test(rawPageUrl) ? slugDisplay : "", ltr: true },
-    { label: "نیت کاربر (Intent)", val: idSpec.search_intent || idSpec.commercial_intent || "-" },
-    { label: "حجم کل هدف", val: idSpec.total_word_count || idSpec.content_density_rule || "-", bold: true },
+    { label: _tx("H1 (Main Heading)", "H1 (تیتر اصلی صفحه)"), val: idSpec.h1 || "", copy: idSpec.h1 || "", bold: true },
+    { label: _tx("Page URL", "آدرس صفحه (URL)"), val: slugDisplay, rawUrl: rawPageUrl, copy: /^https?:\/\//i.test(rawPageUrl) ? slugDisplay : "", ltr: true },
+    { label: _tx("Search Intent", "نیت کاربر (Intent)"), val: idSpec.search_intent || idSpec.commercial_intent || "-" },
+    { label: _tx("Target Word Count", "حجم کل هدف"), val: idSpec.total_word_count || idSpec.content_density_rule || "-", bold: true },
   ];
 
   const identityTableHtml = identityRows.map(r => `
@@ -4565,17 +5030,17 @@ function renderBriefLandingSectionHtml(brief, lb) {
       <td style="width:200px;"><strong>${escapeHtml(r.label)}</strong></td>
       <td>${r.ltr ? (/^https?:\/\//i.test(r.rawUrl || "") ? _renderClickableUrlHtml(r.rawUrl, false) : `<bdi dir="ltr">${escapeHtml(r.val)}</bdi>`) : (r.bold ? `<strong>${escapeHtml(r.val)}</strong>` : escapeHtml(r.val))}</td>
       <td style="width:74px; text-align:center;">
-        ${r.copy ? `<button type="button" class="btn btn-secondary btn-xs" data-copy-text="${escapeHtml(r.copy)}">کپی</button>` : "-"}
+        ${r.copy ? `<button type="button" class="btn btn-secondary btn-xs" data-copy-text="${escapeHtml(r.copy)}">${_tx("Copy", "کپی")}</button>` : "-"}
       </td>
     </tr>
   `).join("");
 
   const rules = lb.writing_rules || {};
   const ruleDefs = [
-    { key: "must_say", title: "چی رو حتماً باید بگی" },
-    { key: "must_not_say", title: "چی رو نباید بگی" },
-    { key: "how_to_write", title: "چجوری باید بنویسی" },
-    { key: "how_not_to_write", title: "چجوری ننویسی" },
+    { key: "must_say", title: _tx("Must Include", "چی رو حتماً باید بگی") },
+    { key: "must_not_say", title: _tx("Must Avoid", "چی رو نباید بگی") },
+    { key: "how_to_write", title: _tx("Tone & Style Guide", "چجوری باید بنویسی") },
+    { key: "how_not_to_write", title: _tx("Writing Anti-Patterns", "چجوری ننویسی") },
   ];
   const rulesCardsHtml = ruleDefs
     .filter(def => (rules[def.key] || []).length > 0)
@@ -4598,8 +5063,8 @@ function renderBriefLandingSectionHtml(brief, lb) {
     const hasCta = Boolean(cta && cta.has_cta);
     let ctaHtml = "";
     if (hasCta) {
-      const place = cta.placement ? `<strong>محل درج کال تو اکشن:</strong> ${escapeHtml(cta.placement)}` : "";
-      const copyPart = cta.copy ? `<div style="margin-top:4px;"><strong>متن پیشنهادی:</strong> ${escapeHtml(cta.copy)}</div>` : "";
+      const place = cta.placement ? `<strong>${_tx("CTA Placement:", "محل درج کال تو اکشن:")}</strong> ${escapeHtml(cta.placement)}` : "";
+      const copyPart = cta.copy ? `<div style="margin-top:4px;"><strong>${_tx("Suggested CTA Copy:", "متن پیشنهادی:")}</strong> ${escapeHtml(cta.copy)}</div>` : "";
       ctaHtml = `<div class="brief-cta-inline">${place}${copyPart}</div>`;
     }
 
@@ -4622,15 +5087,15 @@ function renderBriefLandingSectionHtml(brief, lb) {
     return `
       <div class="brief-landing-block-card">
         <div class="brief-instruction-head">
-          <strong>سکشن ${formatNumber(idx + 1)} — ${escapeHtml(topic)}</strong>
+          <strong>${_tx("Section {n}", "سکشن {n}", { n: formatNumber(idx + 1) })} — ${escapeHtml(topic)}</strong>
         </div>
         <div class="brief-landing-block-meta">
           ${headingTxt ? `<span class="brief-landing-pill">${escapeHtml(headingTxt)}</span>` : ""}
-          ${wcTxt ? `<span class="brief-landing-pill">تعداد کلمه: ${escapeHtml(wcTxt)}</span>` : ""}
-          <span class="brief-landing-pill">${hasCta ? "دارای کال تو اکشن" : "بدون کال تو اکشن"}</span>
+          ${wcTxt ? `<span class="brief-landing-pill">${_tx("Words:", "تعداد کلمه:")} ${escapeHtml(wcTxt)}</span>` : ""}
+          <span class="brief-landing-pill">${hasCta ? _tx("Includes CTA", "دارای کال تو اکشن") : _tx("No CTA", "بدون کال تو اکشن")}</span>
         </div>
-        ${goalTxt ? `<div class="brief-landing-kv"><strong>هدف سکشن:</strong> ${escapeHtml(goalTxt)}</div>` : ""}
-        ${pointsHtml ? `<div class="brief-landing-kv"><strong>چه بنویسی:</strong></div><ul class="brief-list" style="margin-top:4px;">${pointsHtml}</ul>` : ""}
+        ${goalTxt ? `<div class="brief-landing-kv"><strong>${_tx("Section Goal:", "هدف سکشن:")}</strong> ${escapeHtml(goalTxt)}</div>` : ""}
+        ${pointsHtml ? `<div class="brief-landing-kv"><strong>${_tx("What to Write:", "چه بنویسی:")}</strong></div><ul class="brief-list" style="margin-top:4px;">${pointsHtml}</ul>` : ""}
         ${tableHtml}
         ${ctaHtml}
       </div>
@@ -4650,7 +5115,7 @@ function renderBriefLandingSectionHtml(brief, lb) {
         <td style="width:42%;">
           <div class="brief-anchor-cell">
             <strong>${escapeHtml(q)}</strong>
-            <button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(q)}">کپی</button>
+            <button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(q)}">${_tx("Copy", "کپی")}</button>
           </div>
         </td>
         <td>${escapeHtml(hint)}</td>
@@ -4664,7 +5129,7 @@ function renderBriefLandingSectionHtml(brief, lb) {
       <td>
         <div class="brief-anchor-cell">
           <strong>${escapeHtml(l.anchor_text || "")}</strong>
-          ${l.anchor_text ? `<button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(l.anchor_text)}">کپی</button>` : ""}
+          ${l.anchor_text ? `<button type="button" class="btn btn-secondary btn-xs brief-copy-btn" data-copy-text="${escapeHtml(l.anchor_text)}">${_tx("Copy", "کپی")}</button>` : ""}
         </div>
       </td>
       <td>${_renderClickableUrlHtml(l.destination || "", true)}</td>
@@ -4672,9 +5137,9 @@ function renderBriefLandingSectionHtml(brief, lb) {
     </tr>
   `).join("");
 
-  const convLinksRows = _renderLinkGroupRows(linksObj.conversion_and_sibling || linksObj.conversion_and_sibling_links, "لندینگ / ثبت سفارش");
-  const brandRows = _renderLinkGroupRows(linksObj.brand_pages || linksObj.child_brand_grid, "لندینگ برند");
-  const relatedLandingRows = _renderLinkGroupRows(linksObj.related_landings, "لندینگ مرتبط");
+  const convLinksRows = _renderLinkGroupRows(linksObj.conversion_and_sibling || linksObj.conversion_and_sibling_links, _tx("Landing / Order Page", "لندینگ / ثبت سفارش"));
+  const brandRows = _renderLinkGroupRows(linksObj.brand_pages || linksObj.child_brand_grid, _tx("Brand Landing", "لندینگ برند"));
+  const relatedLandingRows = _renderLinkGroupRows(linksObj.related_landings, _tx("Related Landing", "لندینگ مرتبط"));
 
   const overlapHtml = (lb.do_not_overlap_with || [])
     .map(x => _stripUrlsForAntiOverlap(x))
@@ -4684,20 +5149,20 @@ function renderBriefLandingSectionHtml(brief, lb) {
 
   let secIdx = 1;
   return `<div class="brief-writer-monochrome">
-    <div class="brief-section-divider">بخش ۲ — بریف نوشتن صفحه لندینگ (خلاصه و ویژه نویسنده)</div>
+    <div class="brief-section-divider">${_tx("Section 2 — Landing Page Writer Brief", "بخش ۲ — بریف نوشتن صفحه لندینگ (خلاصه و ویژه نویسنده)")}</div>
 
     <div class="brief-block">
       <div class="brief-block-header">
-        <span class="brief-block-title">${formatNumber(secIdx++)}. مشخصات صفحه</span>
-        <span class="brief-landing-pill">استاندارد لندینگ نویسنده ${escapeHtml(lb.brief_standard_version || "landing-2.1")}</span>
+        <span class="brief-block-title">${formatNumber(secIdx++)}. ${_tx("Page Specifications", "مشخصات صفحه")}</span>
+        <span class="brief-landing-pill">${_tx("Landing Standard", "استاندارد لندینگ نویسنده")} ${escapeHtml(lb.brief_standard_version || "landing-2.1")}</span>
       </div>
       <div class="table-responsive">
         <table class="data-table">
           <thead>
             <tr>
-              <th>فیلد</th>
-              <th>مقدار</th>
-              <th style="width:74px; text-align:center;">کپی</th>
+              <th>${_tx("Field", "فیلد")}</th>
+              <th>${_tx("Value", "مقدار")}</th>
+              <th style="width:74px; text-align:center;">${_tx("Copy", "کپی")}</th>
             </tr>
           </thead>
           <tbody>${identityTableHtml}</tbody>
@@ -4708,7 +5173,7 @@ function renderBriefLandingSectionHtml(brief, lb) {
     ${rulesCardsHtml ? `
     <div class="brief-block">
       <div class="brief-block-header">
-        <span class="brief-block-title">${formatNumber(secIdx++)}. الزامات محتوایی صفحه لندینگ برای نویسنده</span>
+        <span class="brief-block-title">${formatNumber(secIdx++)}. ${_tx("Editorial Rules for Landing Copy", "الزامات محتوایی صفحه لندینگ برای نویسنده")}</span>
       </div>
       <div class="brief-rules-grid">${rulesCardsHtml}</div>
     </div>` : ""}
@@ -4716,7 +5181,7 @@ function renderBriefLandingSectionHtml(brief, lb) {
     ${sectionsHtml ? `
     <div class="brief-block">
       <div class="brief-block-header">
-        <span class="brief-block-title">${formatNumber(secIdx++)}. ساختار سکشن‌ها، تعداد کلمه و محل کال تو اکشن</span>
+        <span class="brief-block-title">${formatNumber(secIdx++)}. ${_tx("Section Structure, Word Budgets & CTAs", "ساختار سکشن‌ها، تعداد کلمه و محل کال تو اکشن")}</span>
       </div>
       ${sectionsHtml}
     </div>` : ""}
@@ -4724,14 +5189,14 @@ function renderBriefLandingSectionHtml(brief, lb) {
     ${faqsRowsHtml ? `
     <div class="brief-block">
       <div class="brief-block-header">
-        <span class="brief-block-title">${formatNumber(secIdx++)}. سوالات متداول (FAQs)</span>
+        <span class="brief-block-title">${formatNumber(secIdx++)}. ${_tx("Frequently Asked Questions (FAQs)", "سوالات متداول (FAQs)")}</span>
       </div>
       <div class="table-responsive">
         <table class="data-table">
           <thead>
             <tr>
-              <th>سوال</th>
-              <th>نکته کلیدی پاسخ</th>
+              <th>${_tx("Question", "سوال")}</th>
+              <th>${_tx("Key Answer Hint", "نکته کلیدی پاسخ")}</th>
             </tr>
           </thead>
           <tbody>${faqsRowsHtml}</tbody>
@@ -4742,29 +5207,29 @@ function renderBriefLandingSectionHtml(brief, lb) {
     ${(convLinksRows || brandRows || relatedLandingRows) ? `
     <div class="brief-block">
       <div class="brief-block-header">
-        <span class="brief-block-title">${formatNumber(secIdx++)}. لینک‌سازی داخلی (فقط به صفحات لندینگ و ثبت سفارش)</span>
+        <span class="brief-block-title">${formatNumber(secIdx++)}. ${_tx("Internal Linking (Landing & Conversion Pages Only)", "لینک‌سازی داخلی (فقط به صفحات لندینگ و ثبت سفارش)")}</span>
       </div>
       ${convLinksRows ? `
-      <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px;">الف) لینک‌های ثبت سفارش و لندینگ هم‌خانواده</div>
+      <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px;">${_tx("A) Conversion & Sibling Landings", "الف) لینک‌های ثبت سفارش و لندینگ هم‌خانواده")}</div>
       <div class="table-responsive" style="margin-bottom:12px;">
         <table class="data-table">
-          <thead><tr><th>انکرتکست</th><th>آدرس مقصد</th><th>محل درج</th></tr></thead>
+          <thead><tr><th>${_tx("Anchor Text", "انکرتکست")}</th><th>${_tx("Target URL", "آدرس مقصد")}</th><th>${_tx("Placement", "محل درج")}</th></tr></thead>
           <tbody>${convLinksRows}</tbody>
         </table>
       </div>` : ""}
       ${brandRows ? `
-      <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px;">ب) لینک لندینگ برندها / زیرصفحات تخصصی</div>
+      <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px;">${_tx("B) Brand / Sub-Service Landing Links", "ب) لینک لندینگ برندها / زیرصفحات تخصصی")}</div>
       <div class="table-responsive" style="margin-bottom:${relatedLandingRows ? "12px" : "0"};">
         <table class="data-table">
-          <thead><tr><th>انکرتکست</th><th>آدرس مقصد</th><th>محل درج</th></tr></thead>
+          <thead><tr><th>${_tx("Anchor Text", "انکرتکست")}</th><th>${_tx("Target URL", "آدرس مقصد")}</th><th>${_tx("Placement", "محل درج")}</th></tr></thead>
           <tbody>${brandRows}</tbody>
         </table>
       </div>` : ""}
       ${relatedLandingRows ? `
-      <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px;">لندینگ‌های مرتبط</div>
+      <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px;">${_tx("Related Landings", "لندینگ‌های مرتبط")}</div>
       <div class="table-responsive">
         <table class="data-table">
-          <thead><tr><th>انکرتکست</th><th>آدرس مقصد</th><th>محل درج</th></tr></thead>
+          <thead><tr><th>${_tx("Anchor Text", "انکرتکست")}</th><th>${_tx("Target URL", "آدرس مقصد")}</th><th>${_tx("Placement", "محل درج")}</th></tr></thead>
           <tbody>${relatedLandingRows}</tbody>
         </table>
       </div>` : ""}
@@ -4773,7 +5238,7 @@ function renderBriefLandingSectionHtml(brief, lb) {
     ${overlapHtml ? `
     <div class="brief-block">
       <div class="brief-block-header">
-        <span class="brief-block-title">${formatNumber(secIdx++)}. تداخل ممنوع با این صفحات</span>
+        <span class="brief-block-title">${formatNumber(secIdx++)}. ${_tx("Do Not Overlap With These Pages", "تداخل ممنوع با این صفحات")}</span>
       </div>
       <ul class="brief-list">${overlapHtml}</ul>
     </div>` : ""}
@@ -4794,8 +5259,8 @@ function renderBriefSeoSectionHtml(brief, seo, metrics) {
       <td><strong>${escapeHtml(q.query)}</strong></td>
       <td>${formatNumber(q.impressions)}</td>
       <td>${formatNumber(q.clicks)}</td>
-      <td>${formatNumber(q.ctr_pct)}٪</td>
-      <td>${formatNumber(q.position)}</td>
+      <td>${formatDecimal(q.ctr_pct, 1)}${_pctSym()}</td>
+      <td>${formatDecimal(q.position, 1)}</td>
       <td><span class="badge-status optimize">${escapeHtml(q.tag)}</span></td>
     </tr>
   `).join("");
@@ -4811,7 +5276,7 @@ function renderBriefSeoSectionHtml(brief, seo, metrics) {
 
   const seoLinkEdits = (linkContainer.internal_links_to_edit || []).map(l => `
     <li>
-      <strong>${escapeHtml(l.current_anchor || "-")}</strong> ← <strong>«${escapeHtml(l.new_anchor || "")}»</strong>
+      <strong>${escapeHtml(l.current_anchor || "-")}</strong> ${_isRtl() ? "←" : "→"} <strong>${_isRtl() ? `«${escapeHtml(l.new_anchor || "")}»` : `"${escapeHtml(l.new_anchor || "")}"`}</strong>
       ${l.current_raw_href ? `(<code dir="ltr">${escapeHtml(l.current_raw_href)}</code>)` : ""}
       ${l.reason ? ` — ${escapeHtml(l.reason)}` : ""}
     </li>
@@ -4819,17 +5284,17 @@ function renderBriefSeoSectionHtml(brief, seo, metrics) {
 
   const seoLinkRemovals = (linkContainer.internal_links_to_remove || []).map(l => `
     <li>
-      <strong>«${escapeHtml(l.anchor_text || l.current_anchor || "-")}»</strong>
+      <strong>${_isRtl() ? `«${escapeHtml(l.anchor_text || l.current_anchor || "-")}»` : `"${escapeHtml(l.anchor_text || l.current_anchor || "-")}"`}</strong>
       ${l.current_url ? ` (<code dir="ltr">${escapeHtml(_formatDisplayUrl(l.current_url))}</code>)` : ""}
       ${l.reason ? ` — ${escapeHtml(l.reason)}` : ""}
     </li>
   `).join("");
 
   const gscBucketItems = [
-    ...(gscTables.protected || []).map(x => `<li><strong>[Protected] ${escapeHtml(x.query)}</strong> (${formatNumber(x.impressions)} ایمپرشن، رتبه ${formatNumber(x.position)}): ${escapeHtml(x.action || "")}</li>`),
-    ...(gscTables.low_ctr || []).map(x => `<li><strong>[Low CTR] ${escapeHtml(x.query)}</strong> (${formatNumber(x.impressions)} ایمپرشن، رتبه ${formatNumber(x.position)}): ${escapeHtml(x.note || "")}</li>`),
-    ...(gscTables.striking_distance || []).map(x => `<li><strong>[Striking Distance] ${escapeHtml(x.query)}</strong> (${formatNumber(x.impressions)} ایمپرشن، رتبه ${formatNumber(x.position)}): ${escapeHtml(x.action || "")}</li>`),
-    ...(gscTables.uncovered_demand || []).map(x => `<li><strong>[Uncovered] ${escapeHtml(x.query)}</strong> (${formatNumber(x.impressions)} ایمپرشن، رتبه ${formatNumber(x.position)}): ${escapeHtml(x.action || "")}</li>`),
+    ...(gscTables.protected || []).map(x => `<li><strong>[Protected] ${escapeHtml(x.query)}</strong> (${_tx("{imp} impr., pos {pos}", "{imp} ایمپرشن، رتبه {pos}", { imp: formatNumber(x.impressions), pos: formatDecimal(x.position, 1) })}): ${escapeHtml(x.action || "")}</li>`),
+    ...(gscTables.low_ctr || []).map(x => `<li><strong>[Low CTR] ${escapeHtml(x.query)}</strong> (${_tx("{imp} impr., pos {pos}", "{imp} ایمپرشن، رتبه {pos}", { imp: formatNumber(x.impressions), pos: formatDecimal(x.position, 1) })}): ${escapeHtml(x.note || "")}</li>`),
+    ...(gscTables.striking_distance || []).map(x => `<li><strong>[Striking Distance] ${escapeHtml(x.query)}</strong> (${_tx("{imp} impr., pos {pos}", "{imp} ایمپرشن، رتبه {pos}", { imp: formatNumber(x.impressions), pos: formatDecimal(x.position, 1) })}): ${escapeHtml(x.action || "")}</li>`),
+    ...(gscTables.uncovered_demand || []).map(x => `<li><strong>[Uncovered] ${escapeHtml(x.query)}</strong> (${_tx("{imp} impr., pos {pos}", "{imp} ایمپرشن، رتبه {pos}", { imp: formatNumber(x.impressions), pos: formatDecimal(x.position, 1) })}): ${escapeHtml(x.action || "")}</li>`),
   ].join("");
   const gscCannibalItems = (gscTables.cannibalization_signal || []).map(c => `<li>${escapeHtml(c)}</li>`).join("");
   const gscNoiseItems = (gscTables.excluded_noise || []).map(n => `<li>${escapeHtml(n)}</li>`).join("");
@@ -4853,84 +5318,88 @@ function renderBriefSeoSectionHtml(brief, seo, metrics) {
   const titleOptsHtml = (tmDiag.title_options || []).map(opt => `<li>${escapeHtml(opt)}</li>`).join("");
   const metaOptsHtml = (tmDiag.meta_options || []).map(opt => `<li>${escapeHtml(opt)}</li>`).join("");
   const posNum = Number(metrics.gsc_avg_position || 0);
-  const posDesc = (posNum > 0 && posNum <= 10) ? "صفحه اول گوگل (فرصت جهش CTR)" : "میانگین کل کوئری‌های ۱۶ماهه (فرصت جهش رتبه و CTR)";
-  const priorityEntityLabel = (!brief.category || brief.category === "articles") ? "اولویت مقاله" : "اولویت صفحه";
+  const posDesc = (posNum > 0 && posNum <= 10)
+    ? _tx("Google Page 1 (CTR lift opportunity)", "صفحه اول گوگل (فرصت جهش CTR)")
+    : _tx("16m average across queries (Rank & CTR lift)", "میانگین کل کوئری‌های ۱۶ماهه (فرصت جهش رتبه و CTR)");
+  const priorityEntityLabel = (!brief.category || brief.category === "articles")
+    ? _tx("Article Priority", "اولویت مقاله")
+    : _tx("Page Priority", "اولویت صفحه");
 
   return `
-    <div class="brief-section-divider">بخش ۱ — تحلیل سئو، آمار سرچ کنسول و استراتژی بهینه‌سازی (ویژه مدیر سئو)</div>
+    <div class="brief-section-divider">${_tx("Section 1 — SEO Analysis, GSC Telemetry & Optimization Strategy (SEO Lead)", "بخش ۱ — تحلیل سئو، آمار سرچ کنسول و استراتژی بهینه‌سازی (ویژه مدیر سئو)")}</div>
 
     <div class="stats-grid" style="margin-bottom:0;">
       <div class="stat-card">
-        <div class="stat-label">ایمپرشن ۱۶ماهه (GSC)</div>
+        <div class="stat-label">${_tx("16m Impressions (GSC)", "ایمپرشن ۱۶ماهه (GSC)")}</div>
         <div class="stat-value">${formatNumber(metrics.gsc_impressions_16m || 0)}</div>
-        <div class="stat-desc">${priorityEntityLabel}: ${escapeHtml(brief.priority || "HIGH")}</div>
+        <div class="stat-desc">${escapeHtml(priorityEntityLabel)}: ${escapeHtml(brief.priority || "HIGH")}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">کلیک ۱۶ماهه</div>
+        <div class="stat-label">${_tx("16m Clicks", "کلیک ۱۶ماهه")}</div>
         <div class="stat-value">${formatNumber(metrics.gsc_clicks_16m || 0)}</div>
-        <div class="stat-desc">CTR فعلی: ${formatNumber(metrics.gsc_ctr_pct || 0)}٪</div>
+        <div class="stat-desc">${_tx("Current CTR:", "CTR فعلی:")} ${formatDecimal(metrics.gsc_ctr_pct || 0, 1)}${_pctSym()}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">میانگین رتبه</div>
-        <div class="stat-value">${formatNumber(metrics.gsc_avg_position || 0)}</div>
-        <div class="stat-desc">${posDesc}</div>
+        <div class="stat-label">${_tx("Average Position", "میانگین رتبه")}</div>
+        <div class="stat-value">${formatDecimal(metrics.gsc_avg_position || 0, 1)}</div>
+        <div class="stat-desc">${escapeHtml(posDesc)}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">نقص ساختاری زنده</div>
-        <div class="stat-value" style="font-size:1.15rem; color:var(--accent-rose);">${escapeHtml(snapshot.current_h1 || "Missing H1")}</div>
-        <div class="stat-desc">H2 فعلی: ${formatNumber(metrics.current_h2_count || 0)} | کلمات فعلی: ${formatNumber(metrics.current_word_count_crawl || 0)}</div>
+        <div class="stat-label">${_tx("Live Structural Status", "نقص ساختاری زنده")}</div>
+        <div class="stat-value" style="font-size:1.15rem; color:var(--accent-rose);">${escapeHtml(snapshot.current_h1 || _tx("Missing H1", "فاقد H1"))}</div>
+        <div class="stat-desc">${_tx("Current H2: {h2} | Current Words: {wc}", "H2 فعلی: {h2} | کلمات فعلی: {wc}", { h2: formatNumber(metrics.current_h2_count || 0), wc: formatNumber(metrics.current_word_count_crawl || 0) })}</div>
       </div>
     </div>
 
     <div class="brief-block">
-      <div class="brief-block-header"><span class="brief-block-title">یافته کلیدی و هدف تبدیل</span></div>
+      <div class="brief-block-header"><span class="brief-block-title">${_tx("Key Finding & Conversion Goal", "یافته کلیدی و هدف تبدیل")}</span></div>
       <div class="brief-callout warning" style="margin-bottom:10px;">${escapeHtml(seo.headline_finding || "-")}</div>
-      <div class="brief-callout"><strong>هدف تبدیل و CTA (تیم سئو):</strong> ${escapeHtml(seo.conversion_goal || "-")} — ${escapeHtml(seo.primary_cta || "")}</div>
+      <div class="brief-callout"><strong>${_tx("Conversion Goal & CTA (SEO Team):", "هدف تبدیل و CTA (تیم سئو):")}</strong> ${escapeHtml(seo.conversion_goal || "-")} — ${escapeHtml(seo.primary_cta || "")}</div>
     </div>
 
     ${(uxAudit.mobile_speed_to_action || uxAudit.form_friction_issues || uxAudit.trust_and_differentiation_gap) ? `
     <div class="brief-block">
-      <div class="brief-block-header"><span class="brief-block-title">ممیزی سفر مشتری، فرم و UX صفحه فعلی</span></div>
-      ${uxAudit.mobile_speed_to_action ? `<div class="brief-callout" style="margin-bottom:8px;"><strong>سفر مشتری در موبایل:</strong> ${escapeHtml(uxAudit.mobile_speed_to_action)}</div>` : ""}
-      ${uxAudit.form_friction_issues ? `<div class="brief-callout warning" style="margin-bottom:8px;"><strong>اصطکاک فرم فعلی:</strong> ${escapeHtml(uxAudit.form_friction_issues)}</div>` : ""}
-      ${uxAudit.trust_and_differentiation_gap ? `<div class="brief-callout"><strong>شکاف اعتماد و تمایز:</strong> ${escapeHtml(uxAudit.trust_and_differentiation_gap)}</div>` : ""}
+      <div class="brief-block-header"><span class="brief-block-title">${_tx("Customer Journey, Form & UX Audit", "ممیزی سفر مشتری، فرم و UX صفحه فعلی")}</span></div>
+      ${uxAudit.mobile_speed_to_action ? `<div class="brief-callout" style="margin-bottom:8px;"><strong>${_tx("Mobile Customer Journey:", "سفر مشتری در موبایل:")}</strong> ${escapeHtml(uxAudit.mobile_speed_to_action)}</div>` : ""}
+      ${uxAudit.form_friction_issues ? `<div class="brief-callout warning" style="margin-bottom:8px;"><strong>${_tx("Form Friction Issues:", "اصطکاک فرم فعلی:")}</strong> ${escapeHtml(uxAudit.form_friction_issues)}</div>` : ""}
+      ${uxAudit.trust_and_differentiation_gap ? `<div class="brief-callout"><strong>${_tx("Trust & Differentiation Gap:", "شکاف اعتماد و تمایز:")}</strong> ${escapeHtml(uxAudit.trust_and_differentiation_gap)}</div>` : ""}
     </div>` : ""}
 
     <div class="brief-block">
-      <div class="brief-block-header"><span class="brief-block-title">کوئری‌های واقعی سرچ کنسول (۱۶ماهه)</span></div>
+      <div class="brief-block-header"><span class="brief-block-title">${_tx("Real Search Console Queries (16m)", "کوئری‌های واقعی سرچ کنسول (۱۶ماهه)")}</span></div>
       ${gscTables.date_range_note ? `<div class="brief-callout" style="margin-bottom:10px;">${escapeHtml(gscTables.date_range_note)}</div>` : ""}
       <div class="table-responsive">
         <table class="data-table">
           <thead>
             <tr>
-              <th>کوئری جستجو</th>
-              <th>ایمپرشن</th>
-              <th>کلیک</th>
+              <th>${_tx("Search Query", "کوئری جستجو")}</th>
+              <th>${_tx("Impressions", "ایمپرشن")}</th>
+              <th>${_tx("Clicks", "کلیک")}</th>
               <th>CTR</th>
-              <th>رتبه</th>
-              <th>وضعیت</th>
+              <th>${_tx("Position", "رتبه")}</th>
+              <th>${_tx("Tag / Status", "وضعیت")}</th>
             </tr>
           </thead>
           <tbody>${gscRows}</tbody>
         </table>
       </div>
-      ${gscBucketItems ? `<div style="font-size:0.84rem; font-weight:700; margin:12px 0 6px 0;">طبقه‌بندی تصمیم‌سازی کوئری‌ها (Protected / Low CTR / Striking Distance / Uncovered):</div><ul class="brief-list">${gscBucketItems}</ul>` : ""}
-      ${gscCannibalItems ? `<div style="font-size:0.84rem; font-weight:700; margin:10px 0 4px 0;">سیگنال تداخل (Cannibalization):</div><ul class="brief-list">${gscCannibalItems}</ul>` : ""}
-      ${gscNoiseItems ? `<div style="font-size:0.84rem; font-weight:700; margin:10px 0 4px 0;">کوئری‌های نویز و خارج از بازار اصفهان (حذف‌شده):</div><ul class="brief-list">${gscNoiseItems}</ul>` : ""}
+      ${gscBucketItems ? `<div style="font-size:0.84rem; font-weight:700; margin:12px 0 6px 0;">${_tx("Decision Buckets (Protected / Low CTR / Striking Distance / Uncovered):", "طبقه‌بندی تصمیم‌سازی کوئری‌ها (Protected / Low CTR / Striking Distance / Uncovered):")}</div><ul class="brief-list">${gscBucketItems}</ul>` : ""}
+      ${gscCannibalItems ? `<div style="font-size:0.84rem; font-weight:700; margin:10px 0 4px 0;">${_tx("Cannibalization Signals:", "سیگنال تداخل (Cannibalization):")}</div><ul class="brief-list">${gscCannibalItems}</ul>` : ""}
+      ${gscNoiseItems ? `<div style="font-size:0.84rem; font-weight:700; margin:10px 0 4px 0;">${_tx("Out-of-market / noise queries (filtered):", "کوئری‌های نویز و خارج از بازار هدف (حذف‌شده):")}</div><ul class="brief-list">${gscNoiseItems}</ul>` : ""}
     </div>
 
     ${kwVolRows ? `
     <div class="brief-block">
-      <div class="brief-block-header"><span class="brief-block-title">احجام جستجوی کلیدواژه (SEO Signal v2 / Google Suggest)</span></div>
+      <div class="brief-block-header"><span class="brief-block-title">${_tx("Keyword Search Volumes", "احجام جستجوی کلیدواژه")}</span></div>
       ${seo.live_seosignal_note ? `<div class="brief-callout" style="margin-bottom:10px;">${escapeHtml(seo.live_seosignal_note)}</div>` : ""}
       <div class="table-responsive">
         <table class="data-table">
           <thead>
             <tr>
-              <th>کلیدواژه</th>
-              <th>حجم ماهانه</th>
-              <th>اصالت داده</th>
-              <th>منبع</th>
+              <th>${_tx("Keyword", "کلیدواژه")}</th>
+              <th>${_tx("Monthly Volume", "حجم ماهانه")}</th>
+              <th>${_tx("Data Provenance", "اصالت داده")}</th>
+              <th>${_tx("Source", "منبع")}</th>
             </tr>
           </thead>
           <tbody>${kwVolRows}</tbody>
@@ -4940,61 +5409,61 @@ function renderBriefSeoSectionHtml(brief, seo, metrics) {
 
     ${(seoLinkEdits || seoLinkRemovals) ? `
     <div class="brief-block">
-      <div class="brief-block-header"><span class="brief-block-title">ممیزی فنی لینک‌های داخلی صفحه زنده (ویژه تیم سئو)</span></div>
+      <div class="brief-block-header"><span class="brief-block-title">${_tx("Technical Internal Link Audit (SEO Team)", "ممیزی فنی لینک‌های داخلی صفحه زنده (ویژه تیم سئو)")}</span></div>
       <div class="brief-links-grid">
-        ${seoLinkEdits ? `<div class="brief-tri-card improve"><h4>↻ لینک‌های ۴۰۴/۳۰۱/قدیمی نیازمند اصلاح انکر یا آدرس</h4><ul class="brief-list">${seoLinkEdits}</ul></div>` : ""}
-        ${seoLinkRemovals ? `<div class="brief-tri-card remove"><h4>× لینک‌های نیازمند حذف از صفحه فعلی</h4><ul class="brief-list">${seoLinkRemovals}</ul></div>` : ""}
+        ${seoLinkEdits ? `<div class="brief-tri-card improve"><h4>${_tx("↻ 404/301/Legacy Links Requiring Anchor or URL Fix", "↻ لینک‌های ۴۰۴/۳۰۱/قدیمی نیازمند اصلاح انکر یا آدرس")}</h4><ul class="brief-list">${seoLinkEdits}</ul></div>` : ""}
+        ${seoLinkRemovals ? `<div class="brief-tri-card remove"><h4>${_tx("× Links Recommended for Removal", "× لینک‌های نیازمند حذف از صفحه فعلی")}</h4><ul class="brief-list">${seoLinkRemovals}</ul></div>` : ""}
       </div>
     </div>` : ""}
 
     <div class="brief-block">
-      <div class="brief-block-header"><span class="brief-block-title">تصمیمات سه‌گانه سئو (ADD / IMPROVE / REMOVE)</span></div>
+      <div class="brief-block-header"><span class="brief-block-title">${_tx("Editorial Action Plan (ADD / IMPROVE / REMOVE)", "تصمیمات سه‌گانه سئو (ADD / IMPROVE / REMOVE)")}</span></div>
       <div class="brief-tri-grid">
         <div class="brief-tri-card add">
-          <h4>+ افزودن (ADD)</h4>
+          <h4>${_tx("+ Add (ADD)", "+ افزودن (ADD)")}</h4>
           <ul class="brief-list">${addList}</ul>
         </div>
         <div class="brief-tri-card improve">
-          <h4>↻ بهبود (IMPROVE)</h4>
+          <h4>${_tx("↻ Improve (IMPROVE)", "↻ بهبود (IMPROVE)")}</h4>
           <ul class="brief-list">${impList}</ul>
         </div>
         <div class="brief-tri-card remove">
-          <h4>× حذف / ادغام (REMOVE)</h4>
+          <h4>${_tx("× Remove / Merge (REMOVE)", "× حذف / ادغام (REMOVE)")}</h4>
           <ul class="brief-list">${remList}</ul>
         </div>
       </div>
     </div>
 
     <div class="brief-block">
-      <div class="brief-block-header"><span class="brief-block-title">وضعیت فعلی صفحه زنده و تشخیص Title / Meta / H1</span></div>
-      <div class="brief-callout" style="margin-bottom:8px;"><strong>Title فعلی:</strong> ${escapeHtml(snapshot.current_title || "-")} — <span style="color:var(--text-muted);">${escapeHtml(tmDiag.title_problem || "")}</span></div>
-      <div class="brief-callout" style="margin-bottom:10px;"><strong>Meta فعلی:</strong> ${escapeHtml(snapshot.current_meta_description || "-")} — <span style="color:var(--text-muted);">${escapeHtml(tmDiag.meta_problem || "")}</span></div>
-      ${tmDiag.h1_verdict ? `<div class="brief-callout" style="margin-bottom:10px;"><strong>تشخیص H1:</strong> ${escapeHtml(tmDiag.h1_verdict)}</div>` : ""}
-      ${titleOptsHtml ? `<div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">گزینه‌های پیشنهادی Title:</div><ul class="brief-list" style="margin-bottom:10px;">${titleOptsHtml}</ul>` : ""}
-      ${metaOptsHtml ? `<div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">گزینه‌های پیشنهادی Meta Description:</div><ul class="brief-list" style="margin-bottom:10px;">${metaOptsHtml}</ul>` : ""}
-      ${tmDiag.word_count_delta ? `<div class="brief-callout" style="margin-bottom:10px;"><strong>تغییر هدفمند حجم کلمات:</strong> ${escapeHtml(tmDiag.word_count_delta)}</div>` : ""}
-      ${tmDiag.measurement_rule ? `<div class="brief-callout" style="margin-bottom:10px;"><strong>انضباط پایش تغییر:</strong> ${escapeHtml(tmDiag.measurement_rule)}</div>` : ""}
+      <div class="brief-block-header"><span class="brief-block-title">${_tx("Live Page Snapshot & Title / Meta / H1 Diagnosis", "وضعیت فعلی صفحه زنده و تشخیص Title / Meta / H1")}</span></div>
+      <div class="brief-callout" style="margin-bottom:8px;"><strong>${_tx("Current Title:", "Title فعلی:")}</strong> ${escapeHtml(snapshot.current_title || "-")} — <span style="color:var(--text-muted);">${escapeHtml(tmDiag.title_problem || "")}</span></div>
+      <div class="brief-callout" style="margin-bottom:10px;"><strong>${_tx("Current Meta:", "Meta فعلی:")}</strong> ${escapeHtml(snapshot.current_meta_description || "-")} — <span style="color:var(--text-muted);">${escapeHtml(tmDiag.meta_problem || "")}</span></div>
+      ${tmDiag.h1_verdict ? `<div class="brief-callout" style="margin-bottom:10px;"><strong>${_tx("H1 Diagnosis:", "تشخیص H1:")}</strong> ${escapeHtml(tmDiag.h1_verdict)}</div>` : ""}
+      ${titleOptsHtml ? `<div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">${_tx("Title Options:", "گزینه‌های پیشنهادی Title:")}</div><ul class="brief-list" style="margin-bottom:10px;">${titleOptsHtml}</ul>` : ""}
+      ${metaOptsHtml ? `<div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">${_tx("Meta Description Options:", "گزینه‌های پیشنهادی Meta Description:")}</div><ul class="brief-list" style="margin-bottom:10px;">${metaOptsHtml}</ul>` : ""}
+      ${tmDiag.word_count_delta ? `<div class="brief-callout" style="margin-bottom:10px;"><strong>${_tx("Target Word Count Delta:", "تغییر هدفمند حجم کلمات:")}</strong> ${escapeHtml(tmDiag.word_count_delta)}</div>` : ""}
+      ${tmDiag.measurement_rule ? `<div class="brief-callout" style="margin-bottom:10px;"><strong>${_tx("Change Measurement Protocol:", "انضباط پایش تغییر:")}</strong> ${escapeHtml(tmDiag.measurement_rule)}</div>` : ""}
       ${secInventoryRows ? `
-      <div style="font-size:0.84rem; font-weight:700; margin-bottom:6px;">ممیزی بخش‌به‌بخش محتوای زنده فعلی:</div>
+      <div style="font-size:0.84rem; font-weight:700; margin-bottom:6px;">${_tx("Section-by-Section Live Content Audit:", "ممیزی بخش‌به‌بخش محتوای زنده فعلی:")}</div>
       <div class="table-responsive" style="margin-bottom:10px;">
         <table class="data-table">
-          <thead><tr><th>بخش فعلی صفحه</th><th>سهم تقریبی متن</th><th>ایراد تشخیص‌داده‌شده</th></tr></thead>
+          <thead><tr><th>${_tx("Current Section", "بخش فعلی صفحه")}</th><th>${_tx("Text Share", "سهم تقریبی متن")}</th><th>${_tx("Detected Issue", "ایراد تشخیص‌داده‌شده")}</th></tr></thead>
           <tbody>${secInventoryRows}</tbody>
         </table>
       </div>` : ""}
-      <div style="font-size:0.84rem; font-weight:700; margin-bottom:6px;">هدینگ‌های زنده فعلی روی صفحه:</div>
+      <div style="font-size:0.84rem; font-weight:700; margin-bottom:6px;">${_tx("Current Live Headings:", "هدینگ‌های زنده فعلی روی صفحه:")}</div>
       <ul class="brief-list">${curHeads}</ul>
     </div>
 
     <div class="brief-block">
-      <div class="brief-block-header"><span class="brief-block-title">کانیبالیزیشن، اسکیما، تصاویر و چک‌لیست اجرا</span></div>
-      <div class="brief-callout" style="margin-bottom:10px;"><strong>تداخل کلمات:</strong> ${escapeHtml(seo.cannibalization_note || "-")}</div>
-      <div class="brief-callout" style="margin-bottom:10px;"><strong>اسکیما:</strong> ${escapeHtml(overflow.schema || "-")}</div>
-      <div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">تصاویر و Alt Text پیشنهادی:</div>
+      <div class="brief-block-header"><span class="brief-block-title">${_tx("Cannibalization, Schema, Media & Launch Checklist", "کانیبالیزیشن، اسکیما، تصاویر و چک‌لیست اجرا")}</span></div>
+      <div class="brief-callout" style="margin-bottom:10px;"><strong>${_tx("Keyword Overlap:", "تداخل کلمات:")}</strong> ${escapeHtml(seo.cannibalization_note || "-")}</div>
+      <div class="brief-callout" style="margin-bottom:10px;"><strong>${_tx("Schema:", "اسکیما:")}</strong> ${escapeHtml(overflow.schema || "-")}</div>
+      <div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">${_tx("Images & Suggested Alt Text:", "تصاویر و Alt Text پیشنهادی:")}</div>
       <ul class="brief-list" style="margin-bottom:10px;">${mediaAlts}</ul>
-      <div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">لینک‌های ورودی پیشنهادی (Inbound):</div>
+      <div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">${_tx("Recommended Inbound Links:", "لینک‌های ورودی پیشنهادی (Inbound):")}</div>
       <ul class="brief-list" style="margin-bottom:10px;">${inbound}</ul>
-      <div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">چک‌لیست نهایی انتشار:</div>
+      <div style="font-size:0.84rem; font-weight:700; margin-bottom:4px;">${_tx("Pre-Publish Checklist:", "چک‌لیست نهایی انتشار:")}</div>
       <ul class="brief-list">${checklist}</ul>
     </div>
   `;
@@ -5008,28 +5477,28 @@ function buildPlainLandingBriefText(brief) {
   const linksObj = lb.internal_links || lb.internal_link_architecture || {};
 
   const lines = [
-    `بریف نوشتن صفحه لندینگ — ${brief.title || idSpec.primary_keyword || ""}`,
+    `${_tx("Landing Page Writer Brief", "بریف نوشتن صفحه لندینگ")} — ${brief.title || idSpec.primary_keyword || ""}`,
     "",
-    "۱. مشخصات صفحه",
-    `نوع صفحه: ${idSpec.page_type || ""}`,
-    `کلمه کلیدی اصلی: ${idSpec.primary_keyword || ""}`,
-    `کلمات کلیدی فرعی: ${(idSpec.secondary_keywords || []).join(" · ")}`,
+    `${formatNumber(1)}. ${_tx("Page Specifications", "مشخصات صفحه")}`,
+    `${_tx("Page Type", "نوع صفحه")}: ${idSpec.page_type || ""}`,
+    `${_tx("Primary Keyword", "کلمه کلیدی اصلی")}: ${idSpec.primary_keyword || ""}`,
+    `${_tx("Secondary Keywords", "کلمات کلیدی فرعی")}: ${(idSpec.secondary_keywords || []).join(" · ")}`,
     `SEO Title: ${idSpec.seo_title || ""}`,
     `Meta Description: ${idSpec.meta_description || ""}`,
-    `H1 (تیتر اصلی صفحه): ${idSpec.h1 || ""}`,
-    `آدرس صفحه (URL): ${_formatDisplayUrl(idSpec.url_slug || brief.target_url || "")}`,
-    `نیت کاربر: ${idSpec.search_intent || idSpec.commercial_intent || ""}`,
-    `حجم کل هدف: ${idSpec.total_word_count || idSpec.content_density_rule || ""}`,
+    `${_tx("H1 (Main Heading)", "H1 (تیتر اصلی صفحه)")}: ${idSpec.h1 || ""}`,
+    `${_tx("Page URL", "آدرس صفحه (URL)")}: ${_formatDisplayUrl(idSpec.url_slug || brief.target_url || "")}`,
+    `${_tx("Search Intent", "نیت کاربر")}: ${idSpec.search_intent || idSpec.commercial_intent || ""}`,
+    `${_tx("Target Word Count", "حجم کل هدف")}: ${idSpec.total_word_count || idSpec.content_density_rule || ""}`,
   ];
 
   const ruleDefs = [
-    ["must_say", "چی رو حتماً باید بگی"],
-    ["must_not_say", "چی رو نباید بگی"],
-    ["how_to_write", "چجوری باید بنویسی"],
-    ["how_not_to_write", "چجوری ننویسی"],
+    ["must_say", _tx("Must Include", "چی رو حتماً باید بگی")],
+    ["must_not_say", _tx("Must Avoid", "چی رو نباید بگی")],
+    ["how_to_write", _tx("Tone & Style Guide", "چجوری باید بنویسی")],
+    ["how_not_to_write", _tx("Writing Anti-Patterns", "چجوری ننویسی")],
   ];
   if (ruleDefs.some(([k]) => (rules[k] || []).length > 0)) {
-    lines.push("", "۲. الزامات محتوایی صفحه لندینگ برای نویسنده");
+    lines.push("", `${formatNumber(2)}. ${_tx("Editorial Rules for Landing Copy", "الزامات محتوایی صفحه لندینگ برای نویسنده")}`);
     ruleDefs.forEach(([k, title]) => {
       const items = rules[k] || [];
       if (items.length) {
@@ -5040,48 +5509,49 @@ function buildPlainLandingBriefText(brief) {
   }
 
   if (sections.length) {
-    lines.push("", "۳. ساختار سکشن‌ها، تعداد کلمه و محل کال تو اکشن");
+    lines.push("", `${formatNumber(3)}. ${_tx("Section Structure, Word Budgets & CTAs", "ساختار سکشن‌ها، تعداد کلمه و محل کال تو اکشن")}`);
     sections.forEach((sec, idx) => {
       const topic = sec.topic || sec.title || "";
       const wc = sec.word_count || sec.word_budget || "";
-      lines.push(`سکشن ${formatNumber(idx + 1)} — ${topic}${wc ? ` (${wc})` : ""}`);
-      if (sec.heading || sec.html_heading) lines.push(`  • تیتر: ${sec.heading || sec.html_heading}`);
-      if (sec.goal || sec.conversion_goal) lines.push(`  • هدف: ${sec.goal || sec.conversion_goal}`);
-      (sec.what_to_write || sec.copy_guidance || []).forEach(p => lines.push(`  • چه بنویسی: ${p}`));
+      lines.push(`${_tx("Section", "سکشن")} ${formatNumber(idx + 1)} — ${topic}${wc ? ` (${wc})` : ""}`);
+      if (sec.heading || sec.html_heading) lines.push(`  • ${_tx("Heading", "تیتر")}: ${sec.heading || sec.html_heading}`);
+      if (sec.goal || sec.conversion_goal) lines.push(`  • ${_tx("Goal", "هدف")}: ${sec.goal || sec.conversion_goal}`);
+      (sec.what_to_write || sec.copy_guidance || []).forEach(p => lines.push(`  • ${_tx("Write", "چه بنویسی")}: ${p}`));
       const cta = sec.cta;
       if (cta && cta.has_cta) {
-        lines.push(`  • کال تو اکشن (محل درج: ${cta.placement || "-"}): ${cta.copy || ""}`);
+        lines.push(`  • ${_tx("CTA (placement:", "کال تو اکشن (محل درج:")} ${cta.placement || "-"}): ${cta.copy || ""}`);
       } else if (cta && cta.has_cta === false) {
-        lines.push("  • کال تو اکشن: ندارد");
+        lines.push(`  • ${_tx("CTA: None", "کال تو اکشن: ندارد")}`);
       }
     });
   }
 
   const faqs = lb.faqs || [];
   if (faqs.length) {
-    lines.push("", "۴. سوالات متداول (FAQs)");
+    lines.push("", `${formatNumber(4)}. ${_tx("Frequently Asked Questions (FAQs)", "سوالات متداول (FAQs)")}`);
     faqs.forEach(f => {
       if (typeof f === "string") {
         lines.push(`- ${f.trim().replace(/:+$/, "")}`);
       } else {
         const hint = f.answer_hint || f.answer_guidance || "";
-        lines.push(`- ${String(f.question || "").trim().replace(/:+$/, "")}${hint ? ` ← ${hint}` : ""}`);
+        const arrow = _isRtl() ? "←" : "→";
+        lines.push(`- ${String(f.question || "").trim().replace(/:+$/, "")}${hint ? ` ${arrow} ${hint}` : ""}`);
       }
     });
   }
 
   const linkLines = [
     ...(linksObj.conversion_and_sibling || linksObj.conversion_and_sibling_links || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || ""}`),
-    ...(linksObj.brand_pages || linksObj.child_brand_grid || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || "لندینگ برند"}`),
-    ...(linksObj.related_landings || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || "لندینگ مرتبط"}`),
+    ...(linksObj.brand_pages || linksObj.child_brand_grid || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || _tx("Brand Landing", "لندینگ برند")}`),
+    ...(linksObj.related_landings || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${l.status_label || _tx("Related Landing", "لندینگ مرتبط")}`),
   ];
   if (linkLines.length) {
-    lines.push("", "۵. لینک‌سازی داخلی (فقط به صفحات لندینگ و ثبت سفارش)", ...linkLines);
+    lines.push("", `${formatNumber(5)}. ${_tx("Internal Linking (Landing & Conversion Pages Only)", "لینک‌سازی داخلی (فقط به صفحات لندینگ و ثبت سفارش)")}`, ...linkLines);
   }
 
   const overlap = (lb.do_not_overlap_with || []).map(x => `- ${_stripUrlsForAntiOverlap(x)}`).filter(Boolean);
   if (overlap.length) {
-    lines.push("", "۶. تداخل ممنوع با این صفحات", ...overlap);
+    lines.push("", `${formatNumber(6)}. ${_tx("Do Not Overlap With These Pages", "تداخل ممنوع با این صفحات")}`, ...overlap);
   }
   return lines.join("\n");
 }
@@ -5101,7 +5571,7 @@ function buildPlainWriterBriefText(brief) {
     .flatMap(s => {
       const rawH = String(s.heading || "").trim();
       const isIntro = rawH.includes("Intro") || rawH.startsWith("مقدمه");
-      const cleanH = isIntro ? "مقدمه" : rawH;
+      const cleanH = isIntro ? _tx("Introduction", "مقدمه") : rawH;
       const hasTable = !!(s.embedded_table && (s.embedded_table.rows || []).length > 0);
       return [
         `${cleanH}${s.action ? ` - [${s.action}]` : ""}`,
@@ -5110,50 +5580,50 @@ function buildPlainWriterBriefText(brief) {
     });
   const faqLines = (w.faqs || []).map(f => `- ${(typeof f === "string" ? f : (f.question || "")).trim().replace(/:+$/, "").trim()}`).filter(Boolean);
   const linkLines = [
-    ...(w.internal_links_to_add || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | لینک جدید (افزودن)`),
-    ...(w.internal_links_to_keep || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | حفظ لینک موجود`),
-    ...(w.internal_links_to_edit || []).filter(l => (l.new_anchor || l.anchor_text)).map(l => `${(l.new_anchor || l.anchor_text).trim()} | ${_formatDisplayUrl(l.destination)} | ویرایش لینک`),
+    ...(w.internal_links_to_add || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${_tx("New Link (Add)", "لینک جدید (افزودن)")}`),
+    ...(w.internal_links_to_keep || []).map(l => `${l.anchor_text} | ${_formatDisplayUrl(l.destination)} | ${_tx("Keep Existing Link", "حفظ لینک موجود")}`),
+    ...(w.internal_links_to_edit || []).filter(l => (l.new_anchor || l.anchor_text)).map(l => `${(l.new_anchor || l.anchor_text).trim()} | ${_formatDisplayUrl(l.destination)} | ${_tx("Edit Link", "ویرایش لینک")}`),
   ];
   const overlapLines = (w.do_not_overlap_with || []).map(x => `- ${_stripUrlsForAntiOverlap(x)}`).filter(Boolean);
 
   let sNum = 1;
   const lines = [
-    `بریف محتوایی نویسنده — ${brief.title || ""}`,
+    `${_tx("Writer Content Brief", "بریف محتوایی نویسنده")} — ${brief.title || ""}`,
     "",
-    `${formatNumber(sNum++)}. مشخصات صفحه و راهنمای اجرا`,
-    `نوع صفحه: ${_cleanPageType(pf.page_type || brief.brief_type_label_fa || "مقاله وبلاگ")}`,
-    `کلمه کلیدی اصلی: ${pf.primary_keyword || w.primary_keyword || ""}`,
-    `کلمات کلیدی فرعی: ${(pf.secondary_keywords || w.secondary_keywords || []).join(" · ")}`,
+    `${formatNumber(sNum++)}. ${_tx("Page Facts & Execution Guide", "مشخصات صفحه و راهنمای اجرا")}`,
+    `${_tx("Page Type", "نوع صفحه")}: ${_cleanPageType(pf.page_type || (_isRtl() ? brief.brief_type_label_fa : brief.brief_type_label_en) || _tx("Blog Article", "مقاله وبلاگ"))}`,
+    `${_tx("Primary Keyword", "کلمه کلیدی اصلی")}: ${pf.primary_keyword || w.primary_keyword || ""}`,
+    `${_tx("Secondary Keywords", "کلمات کلیدی فرعی")}: ${(pf.secondary_keywords || w.secondary_keywords || []).join(" · ")}`,
     `SEO Title: ${titleVal}`,
     `Meta Description: ${metaVal}`,
-    `H1 (تیتر اصلی صفحه): ${h1Val}`,
-    `آدرس صفحه (URL): ${_formatDisplayUrl(pf.url_slug || brief.target_url || "")}`,
-    `نیت جستجو (Search Intent): ${_cleanBroadSearchIntent(pf.search_intent || w.search_intent_closing || "")}`,
-    `مخاطبان هدف (Readers): ${pf.readers || ""}`,
+    `${_tx("H1 (Main Heading)", "H1 (تیتر اصلی صفحه)")}: ${h1Val}`,
+    `${_tx("Page URL", "آدرس صفحه (URL)")}: ${_formatDisplayUrl(pf.url_slug || brief.target_url || "")}`,
+    `${_tx("Search Intent", "نیت جستجو (Search Intent)")}: ${_cleanBroadSearchIntent(pf.search_intent || w.search_intent_closing || "")}`,
+    `${_tx("Target Readers", "مخاطبان هدف (Readers)")}: ${pf.readers || ""}`,
     "",
-    `${formatNumber(sNum++)}. ساختار هدینگ‌ها`,
+    `${formatNumber(sNum++)}. ${_tx("Heading Structure", "ساختار هدینگ‌ها")}`,
     ...outlineLines,
   ];
   if (faqLines.length) {
-    lines.push("", `${formatNumber(sNum++)}. سوالات متداول (FAQs)`, ...faqLines);
+    lines.push("", `${formatNumber(sNum++)}. ${_tx("Frequently Asked Questions (FAQs)", "سوالات متداول (FAQs)")}`, ...faqLines);
   }
   if (linkLines.length) {
-    lines.push("", `${formatNumber(sNum++)}. لینک‌سازی داخلی`, ...linkLines);
+    lines.push("", `${formatNumber(sNum++)}. ${_tx("Internal Linking", "لینک‌سازی داخلی")}`, ...linkLines);
   }
   if (overlapLines.length) {
-    lines.push("", `${formatNumber(sNum++)}. تداخل ممنوع با این صفحات`, ...overlapLines);
+    lines.push("", `${formatNumber(sNum++)}. ${_tx("Do Not Overlap With These Pages", "تداخل ممنوع با این صفحات")}`, ...overlapLines);
   }
   return lines.filter(l => l !== undefined).join("\n");
 }
 
 async function generateAndDownloadBriefDocx(briefId) {
-  if (!briefId) return;
-  const t = State.activeTenant || "demo_tenant";
+  if (!briefId || !State.activeTenant) return;
+  const t = State.activeTenant;
   const btn = document.getElementById("btnGenerateDownloadDocx");
   const prevText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "در حال ساخت فایل Word...";
+    btn.textContent = _tx("Generating Word file...", "در حال ساخت فایل Word...");
   }
 
   try {
@@ -5163,7 +5633,7 @@ async function generateAndDownloadBriefDocx(briefId) {
     if (!res.ok) throw new Error("Failed to generate DOCX");
     const data = await res.json();
 
-    showToast(`فایل Word (<bdi dir="auto">${escapeHtml(data.filename)}</bdi>) ساخته شد و در حال دانلود است.`);
+    showToast(_tx('Word file (<bdi dir="auto">{fn}</bdi>) generated and downloading.', 'فایل Word (<bdi dir="auto">{fn}</bdi>) ساخته شد و در حال دانلود است.', { fn: escapeHtml(data.filename) }));
 
     const a = document.createElement("a");
     a.href = data.download_url;
@@ -5179,22 +5649,23 @@ async function generateAndDownloadBriefDocx(briefId) {
     }
   } catch (err) {
     console.error("DOCX generation error:", err);
-    showToast("خطا در ساخت فایل Word.", "error");
+    showToast(_tx("Failed to generate Word file.", "خطا در ساخت فایل Word."), "error");
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = prevText || "ساخت و دانلود فایل Word (.docx)";
+      btn.textContent = prevText || _tx("Generate & Download Word (.docx)", "ساخت و دانلود فایل Word (.docx)");
     }
   }
 }
 
 async function downloadBulkBriefsZip(scopeCategory, triggerBtn) {
-  const t = State.activeTenant || "demo_tenant";
+  if (!State.activeTenant) return;
+  const t = State.activeTenant;
   const btn = triggerBtn || null;
   const prevText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "در حال ساخت فایل ZIP...";
+    btn.textContent = _tx("Building ZIP archive...", "در حال ساخت فایل ZIP...");
   }
 
   try {
@@ -5208,7 +5679,7 @@ async function downloadBulkBriefsZip(scopeCategory, triggerBtn) {
     const url = `/api/v1/projects/${encodeURIComponent(t)}/content-briefs/download-all-docx?${params.toString()}`;
     const res = await fetch(url);
     if (!res.ok) {
-      let errMsg = "خطا در ساخت فایل ZIP بریف‌ها.";
+      let errMsg = _tx("Failed to build ZIP archive of briefs.", "خطا در ساخت فایل ZIP بریف‌ها.");
       try {
         const errJson = await res.json();
         if (errJson && errJson.detail) errMsg = errJson.detail;
@@ -5237,14 +5708,14 @@ async function downloadBulkBriefsZip(scopeCategory, triggerBtn) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
 
-    const countNote = countHdr > 0 ? ` (${formatNumber(countHdr)} فایل Word)` : "";
-    showToast(`بسته ZIP بریف‌ها${countNote} با موفقیت آماده و دانلود شد.`);
+    const countNote = countHdr > 0 ? ` (${_tx("{n} Word files", "{n} فایل Word", { n: formatNumber(countHdr) })})` : "";
+    showToast(_tx("Briefs ZIP bundle{note} is ready and downloading.", "بسته ZIP بریف‌ها{note} با موفقیت آماده و دانلود شد.", { note: countNote }));
   } catch (err) {
     console.error("Bulk ZIP download error:", err);
-    showToast(err && err.message ? err.message : "خطا در دانلود کلی فایل ZIP.", "error");
+    showToast(err && err.message ? err.message : _tx("Failed to download ZIP bundle.", "خطا در دانلود کلی فایل ZIP."), "error");
   } finally {
     if (btn) {
-      btn.textContent = prevText || "دانلود کلی (ZIP)";
+      btn.textContent = prevText || _tx("Download All (ZIP)", "دانلود کلی (ZIP)");
       btn.disabled = false;
       renderContentBriefCategories();
       const btnAllZip = document.getElementById("btnDownloadAllBriefsZip");
@@ -5301,8 +5772,10 @@ function initContentBriefsListeners() {
       if (!brief) return;
       const txt = buildPlainWriterBriefText(brief);
       navigator.clipboard.writeText(txt).then(() => {
-        showToast(_briefIsLanding(brief) ? "متن کامل بریف لندینگ در کلیپ‌بورد کپی شد." : "متن کامل بریف نویسنده در کلیپ‌بورد کپی شد.");
-      }).catch(() => showToast("خطا در کپی متن.", "error"));
+        showToast(_briefIsLanding(brief)
+          ? _tx("Full landing brief copied to clipboard.", "متن کامل بریف لندینگ در کلیپ‌بورد کپی شد.")
+          : _tx("Full writer brief copied to clipboard.", "متن کامل بریف نویسنده در کلیپ‌بورد کپی شد."));
+      }).catch(() => showToast(_tx("Copy failed.", "خطا در کپی متن."), "error"));
     });
   }
 
@@ -5337,5 +5810,50 @@ document.addEventListener("DOMContentLoaded", async () => {
   refreshContentBriefsBadge();
   if (window.refreshGscSidebarStatus) window.refreshGscSidebarStatus();
   loadCurrentView();
+
+  if (window.SerpTectI18n && typeof window.SerpTectI18n.onLangChange === "function") {
+    window.SerpTectI18n.onLangChange(() => {
+      // Update sidebar toggle label
+      const collapsed = document.body.classList.contains("sidebar-collapsed");
+      const toggleBtn = document.getElementById("sidebarToggleBtn");
+      if (toggleBtn) {
+        const lbl = collapsed ? _tx("Expand sidebar", "باز کردن منوی کناری") : _tx("Collapse sidebar", "بستن منوی کناری");
+        toggleBtn.setAttribute("aria-label", lbl);
+        toggleBtn.setAttribute("title", lbl);
+      }
+
+      // Refresh tenant select fallback option when empty
+      const sel = document.getElementById("tenantSelect");
+      if (sel && sel.options.length === 1 && !sel.value) {
+        sel.options[0].textContent = _tx("No project created", "پروژه‌ای ایجاد نشده");
+      }
+
+      // Re-render command palette if open
+      const palette = document.getElementById("commandPaletteOverlay");
+      if (palette && palette.style.display === "flex" && typeof renderCommandPalette === "function") {
+        const q = document.getElementById("cmdInput")?.value || "";
+        renderCommandPalette(q);
+      }
+
+      // Re-render cached views in the active view / background
+      if (ArticleAuditState.summary) renderArticleAuditSummary(ArticleAuditState.summary);
+      if (ArticleAuditState.scopeActionCounts) updateScopeActionTabCounts(ArticleAuditState.scopeActionCounts);
+      const scopeBanner = document.getElementById("articleAuditScopeBanner");
+      if (scopeBanner) scopeBanner.innerText = getArticleAuditScopeLabel(ArticleAuditState.currentScope);
+      if (ArticleAuditState.items && ArticleAuditState.items.length) {
+        renderArticleAuditTable(ArticleAuditState.items, ArticleAuditState.totalFiltered || ArticleAuditState.items.length);
+      }
+      if (ContentBriefsState.categories && ContentBriefsState.categories.length) {
+        renderContentBriefCategories();
+        renderContentBriefsList();
+      }
+      if (ContentBriefsState.activeBriefPayload) {
+        renderBriefReader();
+      }
+
+      refreshContentBriefsBadge();
+      if (typeof loadCurrentView === "function") loadCurrentView();
+    });
+  }
 });
 

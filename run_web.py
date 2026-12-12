@@ -24,7 +24,8 @@ if __name__ == "__main__":
     parser.add_argument("--host", default="0.0.0.0", help="Bind IP address (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=8000, help="Port (default: 8000)")
     parser.add_argument("--reload", action="store_true", help="Auto-reload mode")
+    parser.add_argument("--lang", choices=["en", "fa"], default=None, help="Default UI language (en or fa; default: en)")
     args = parser.parse_args()
 
-    run_server(host=args.host, port=args.port, reload=args.reload)
+    run_server(host=args.host, port=args.port, reload=args.reload, lang=args.lang)
 

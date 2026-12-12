@@ -24,7 +24,35 @@
     lastTenant: null,
     syncInProgress: false,
     cachedPayloads: {},
+    lastHeaderData: null,
+    lastInsightsCount: 0,
   };
+
+  function tx(enText, faText, vars) {
+    if (window.SerpTectI18n && typeof window.SerpTectI18n.tx === "function") {
+      return window.SerpTectI18n.tx(enText, faText, vars);
+    }
+    let out = enText;
+    if (vars && typeof out === "string") {
+      out = out.replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) =>
+        vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m
+      );
+    }
+    return out;
+  }
+
+  function isFa() {
+    return Boolean(window.SerpTectI18n && window.SerpTectI18n.getLang() === "fa");
+  }
+
+  function getDir() {
+    return window.SerpTectI18n ? window.SerpTectI18n.getDir() : "ltr";
+  }
+
+  function fmtDateLabel(gregorian, jalali) {
+    if (isFa()) return jalali || gregorian || "";
+    return gregorian || jalali || "";
+  }
 
   function esc(str) {
     if (typeof window.escapeHtml === "function") return window.escapeHtml(str);
@@ -37,26 +65,41 @@
   }
 
   function faNum(v) {
-    if (v === null || v === undefined || Number.isNaN(Number(v))) return "۰";
-    return Number(v).toLocaleString("fa-IR");
+    if (v === null || v === undefined || Number.isNaN(Number(v))) {
+      return window.SerpTectI18n ? window.SerpTectI18n.formatNumber(0) : "0";
+    }
+    return window.SerpTectI18n
+      ? window.SerpTectI18n.formatNumber(Number(v))
+      : Number(v).toLocaleString("en-US");
   }
 
   function faDec(v, decimals = 1) {
-    if (v === null || v === undefined || Number.isNaN(Number(v))) return "۰";
-    return Number(v).toLocaleString("fa-IR", {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) {
+      return window.SerpTectI18n ? window.SerpTectI18n.formatNumber(0) : "0";
+    }
+    if (window.SerpTectI18n) {
+      return window.SerpTectI18n.formatNumber(Number(v), {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      });
+    }
+    return Number(v).toLocaleString("en-US", {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
     });
   }
 
   function faSyncTime(isoStr) {
-    if (!isoStr) return "نامشخص";
+    if (!isoStr) return tx("Unknown", "نامشخص");
+    if (window.SerpTectI18n && typeof window.SerpTectI18n.formatDateTime === "function") {
+      return window.SerpTectI18n.formatDateTime(isoStr);
+    }
     try {
       const d = new Date(isoStr);
       return (
-        d.toLocaleDateString("fa-IR") +
-        " ساعت " +
-        d.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" })
+        d.toLocaleDateString("en-US") +
+        " " +
+        d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })
       );
     } catch {
       return isoStr;
@@ -68,27 +111,43 @@
   }
 
   function getTenant() {
-    return (window.State && window.State.activeTenant) || "demo_tenant";
+    return (window.State && window.State.activeTenant) || "";
   }
+
+  function resetGscState() {
+    GscState.lastTenant = null;
+    GscState.cachedPayloads = {};
+    GscState.lastHeaderData = null;
+    GscState.lastInsightsCount = 0;
+    GscState.explorerQuery = "";
+    const insBadge = document.getElementById("gscInsightsBadge");
+    if (insBadge) {
+      insBadge.textContent = "";
+      insBadge.style.display = "none";
+    }
+    const dot = document.getElementById("navGscConnDot");
+    if (dot) dot.className = "gsc-conn-dot";
+  }
+  window.resetGscState = resetGscState;
 
   function dropCauseFa(code) {
     switch (code) {
       case "LOW_IMPRESSIONS":
-        return "کاهش نمایش";
+        return tx("Impression drop", "کاهش نمایش");
       case "LOW_CTR":
-        return "افت نرخ کلیک";
+        return tx("CTR drop", "افت نرخ کلیک");
       case "POSITION_DROP":
-        return "افت جایگاه";
+        return tx("Position drop", "افت جایگاه");
       default:
-        return "نامشخص";
+        return tx("Unknown", "نامشخص");
     }
   }
 
   function priorityBadgeFa(prio) {
     const p = String(prio || "LOW").toUpperCase();
-    if (p === "HIGH") return '<span class="gsc-prio high">بالا</span>';
-    if (p === "MEDIUM") return '<span class="gsc-prio medium">متوسط</span>';
-    return '<span class="gsc-prio low">کم</span>';
+    if (p === "HIGH") return `<span class="gsc-prio high">${tx("High", "بالا")}</span>`;
+    if (p === "MEDIUM") return `<span class="gsc-prio medium">${tx("Medium", "متوسط")}</span>`;
+    return `<span class="gsc-prio low">${tx("Low", "کم")}</span>`;
   }
 
   // =========================================================================
@@ -196,13 +255,19 @@
   }
 
   const GSC_SUB_TITLES = {
-    overview: "سرچ کنسول — نمای کلی",
-    performance: "سرچ کنسول — عملکرد کامل سایت",
-    changes: "سرچ کنسول — تغییرات و ناهنجاری‌ها",
-    insights: "سرچ کنسول — فرصت‌های رشد",
-    index_health: "سرچ کنسول — سلامت ایندکس",
-    explorer: "سرچ کنسول — کاوشگر کلمه و صفحه",
+    overview: { en: "Search Console — Overview", fa: "سرچ کنسول — نمای کلی" },
+    performance: { en: "Search Console — Full Performance", fa: "سرچ کنسول — عملکرد کامل سایت" },
+    changes: { en: "Search Console — Changes & Anomalies", fa: "سرچ کنسول — تغییرات و ناهنجاری‌ها" },
+    insights: { en: "Search Console — Growth Opportunities", fa: "سرچ کنسول — فرصت‌های رشد" },
+    index_health: { en: "Search Console — Index Health", fa: "سرچ کنسول — سلامت ایندکس" },
+    explorer: { en: "Search Console — Query & Page Explorer", fa: "سرچ کنسول — کاوشگر کلمه و صفحه" },
   };
+
+  function getGscSubTitle(sub) {
+    const entry = GSC_SUB_TITLES[sub];
+    if (entry) return tx(entry.en, entry.fa);
+    return tx("Google Search Console Analytics", "تحلیل سرچ کنسول گوگل");
+  }
 
   function syncGscNavActiveState(isGscActive) {
     const toggleBtn = document.getElementById("navGscToggle");
@@ -217,7 +282,7 @@
     }
     const heading = document.getElementById("gscMainHeading");
     if (heading && isGscActive) {
-      heading.textContent = GSC_SUB_TITLES[GscState.activeSub] || "تحلیل سرچ کنسول گوگل";
+      heading.textContent = getGscSubTitle(GscState.activeSub);
     }
   }
 
@@ -226,12 +291,17 @@
   window.refreshGscSidebarStatus = async function () {
     try {
       const t = getTenant();
+      if (!t) {
+        resetGscState();
+        return;
+      }
       const res = await fetch(`/api/v1/projects/${encodeURIComponent(t)}/gsc/overview?days=${GscState.days}&sync_if_empty=false`);
       if (!res.ok) return;
       const data = await res.json();
       setStatusHeader(data);
       const insBadge = document.getElementById("gscInsightsBadge");
       const cnt = data?.insights_preview?.total_count || 0;
+      GscState.lastInsightsCount = cnt;
       if (insBadge) {
         if (cnt > 0) {
           insBadge.textContent = faNum(cnt);
@@ -318,7 +388,7 @@
   function mountDualTrendChart(containerEl, series, opts) {
     if (!containerEl) return;
     if (!Array.isArray(series) || series.length === 0) {
-      containerEl.innerHTML = `<div class="gsc-empty-mini">داده‌ای برای رسم نمودار در این بازه موجود نیست.</div>`;
+      containerEl.innerHTML = `<div class="gsc-empty-mini">${tx("No chart data available for this period.", "داده‌ای برای رسم نمودار در این بازه موجود نیست.")}</div>`;
       return;
     }
 
@@ -326,7 +396,7 @@
     const currKey = metric === "impressions" ? "impressions" : "clicks";
     const priorKey = metric === "impressions" ? "prior_impressions" : "prior_clicks";
     const colorVar = opts.colorVar || "--accent-emerald";
-    const unitLabel = opts.unitLabel || "کلیک";
+    const unitLabel = opts.unitLabel || tx("clicks", "کلیک");
     const gradId = `gscChartGrad_${metric}_${Math.random().toString(36).slice(2, 7)}`;
 
     const W = 760;
@@ -386,7 +456,7 @@
       .map((idx) => {
         const x = xFor(idx).toFixed(1);
         const anchor = idx === 0 ? "start" : idx === series.length - 1 ? "end" : "middle";
-        return `<text x="${x}" y="${H - 10}" text-anchor="${anchor}" fill="var(--text-dim)" font-size="11">${esc(series[idx].jalali_date || series[idx].date)}</text>`;
+        return `<text x="${x}" y="${H - 10}" text-anchor="${anchor}" fill="var(--text-dim)" font-size="11">${esc(fmtDateLabel(series[idx].date, series[idx].jalali_date))}</text>`;
       })
       .join("");
 
@@ -409,7 +479,7 @@
           <circle class="gsc-dot-curr" cx="0" cy="0" r="5" fill="var(--bg-card)" stroke="var(${colorVar})" stroke-width="2.5" style="display:none;"></circle>
           <rect class="gsc-hit-layer" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;"></rect>
         </svg>
-        <div class="gsc-chart-tooltip" dir="rtl" style="display:none;"></div>
+        <div class="gsc-chart-tooltip" dir="${getDir()}" style="display:none;"></div>
       </div>
     `;
 
@@ -456,19 +526,19 @@
       tip.innerHTML = `
         <div class="gsc-tip-row">
           <span class="gsc-tip-dot" style="background:var(${colorVar});"></span>
-          <span class="gsc-tip-date">${esc(d.jalali_full || d.jalali_date)}</span>
+          <span class="gsc-tip-date">${esc(fmtDateLabel(d.date, d.jalali_full || d.jalali_date))}</span>
           <strong class="gsc-tip-val">${faNum(cVal)} ${unitLabel}</strong>
         </div>
         ${
-          d.prior_jalali_date
+          d.prior_date || d.prior_jalali_date
             ? `<div class="gsc-tip-row muted">
                 <span class="gsc-tip-dot dashed"></span>
-                <span class="gsc-tip-date">دوره قبل (${esc(d.prior_jalali_date)})</span>
+                <span class="gsc-tip-date">${tx("Prior period ({date})", "دوره قبل ({date})", { date: esc(fmtDateLabel(d.prior_date, d.prior_jalali_date)) })}</span>
                 <strong class="gsc-tip-val">${faNum(pVal)} ${unitLabel}</strong>
               </div>`
             : ""
         }
-        <div class="gsc-tip-delta ${diffCls}">تغییر: ${diffSign}${faNum(diff)} (${diffSign}${faNum(diffPct)}٪)</div>
+        <div class="gsc-tip-delta ${diffCls}">${tx("Change: {sign}{diff} ({sign}{pct}%)", "تغییر: {sign}{diff} ({sign}{pct}٪)", { sign: diffSign, diff: faNum(diff), pct: faNum(diffPct) })}</div>
       `;
       tip.style.display = "block";
 
@@ -505,6 +575,7 @@
   // =========================================================================
 
   function setStatusHeader(data) {
+    GscState.lastHeaderData = data;
     const badge = document.getElementById("gscHeaderConnBadge");
     const propLabel = document.getElementById("gscHeaderPropUrl");
     const freshEl = document.getElementById("gscHeaderFreshness");
@@ -516,7 +587,9 @@
       dot.classList.toggle("offline", !connected);
     }
     if (badge) {
-      badge.textContent = connected ? "سرچ کنسول وصل است" : "نیازمند اتصال";
+      badge.textContent = connected
+        ? tx("Search Console Connected", "سرچ کنسول وصل است")
+        : tx("Connection Required", "نیازمند اتصال");
       badge.className = `badge-status ${connected ? "active" : "pending"}`;
     }
     if (propLabel) {
@@ -525,10 +598,18 @@
     }
     if (freshEl) {
       const p = (data && data.period) || {};
-      if (p.data_through_jalali) {
-        freshEl.textContent = `داده تا ${p.data_through_jalali} • آخرین همگام‌سازی: ${faSyncTime(p.last_synced_at)}`;
+      const throughLabel = fmtDateLabel(p.data_through_date, p.data_through_jalali);
+      if (throughLabel) {
+        freshEl.textContent = tx(
+          "Data through {date} • Last sync: {time}",
+          "داده تا {date} • آخرین همگام‌سازی: {time}",
+          { date: throughLabel, time: faSyncTime(p.last_synced_at) }
+        );
       } else {
-        freshEl.textContent = "بر پایه داده رسمی سرچ کنسول";
+        freshEl.textContent = tx(
+          "Powered by official Search Console data",
+          "بر پایه داده رسمی سرچ کنسول"
+        );
       }
     }
   }
@@ -551,17 +632,26 @@
     const isEmptyCache = status === "EMPTY_CACHE";
     const isRestart = status === "SERVER_RESTART_REQUIRED";
     const title = isRestart
-      ? "سرور وب نیاز به راه‌اندازی مجدد دارد"
+      ? tx("Web server restart required", "سرور وب نیاز به راه‌اندازی مجدد دارد")
       : isEmptyCache
-      ? "هنوز داده‌ای در کش سرچ کنسول ذخیره نشده است"
+      ? tx("No cached Search Console data yet", "هنوز داده‌ای در کش سرچ کنسول ذخیره نشده است")
       : status === "FIXTURE_TENANT"
-      ? "پروژه آزمایشی آفلاین (بدون اتصال سرچ کنسول)"
-      : "اتصال سرچ کنسول برای این پروژه هنوز پیکربندی نشده است";
+      ? tx("Offline demo project (no Search Console connection)", "پروژه آزمایشی آفلاین (بدون اتصال سرچ کنسول)")
+      : tx("Search Console is not configured for this project yet", "اتصال سرچ کنسول برای این پروژه هنوز پیکربندی نشده است");
     const desc = isRestart
-      ? "مسیرهای جدید سرچ کنسول به بک‌اند اضافه شده‌اند اما فرآیند فعلی سرور روی پورت ۸۰۰۰ قدیمی است. سرور وب را ببندید و دوباره اجرا کنید."
+      ? tx(
+          "New Search Console routes were added to the backend, but the running server process on port 8000 is outdated. Stop and restart the web server.",
+          "مسیرهای جدید سرچ کنسول به بک‌اند اضافه شده‌اند اما فرآیند فعلی سرور روی پورت ۸۰۰۰ قدیمی است. سرور وب را ببندید و دوباره اجرا کنید."
+        )
       : isEmptyCache
-      ? "پراپرتی سرچ کنسول متصل است؛ برای دریافت تاریخچه روزانه، کلمات کلیدی و صفحات از گوگل، دکمه زیر را بزنید."
-      : "هیچ داده جعلی ساخته نمی‌شود (Zero Fabrication). برای نمایش گزارش‌های سرچ کنسول، ایمیل Service Account را با دسترسی فقط‌خواندنی در Google Search Console اضافه کنید یا یک پروژه متصل انتخاب کنید.";
+      ? tx(
+          "Your Search Console property is connected. Click below to fetch daily history, queries, and pages from Google.",
+          "پراپرتی سرچ کنسول متصل است؛ برای دریافت تاریخچه روزانه، کلمات کلیدی و صفحات از گوگل، دکمه زیر را بزنید."
+        )
+      : tx(
+          "No fabricated data is generated (Zero Fabrication). To view Search Console reports, add the Service Account email with Read-Only access in Google Search Console, or select a connected project.",
+          "هیچ داده جعلی ساخته نمی‌شود (Zero Fabrication). برای نمایش گزارش‌های سرچ کنسول، ایمیل Service Account را با دسترسی فقط‌خواندنی در Google Search Console اضافه کنید یا یک پروژه متصل انتخاب کنید."
+        );
 
     container.innerHTML = `
       <div class="panel gsc-state-panel">
@@ -575,15 +665,15 @@
         <p>${desc}</p>
         ${
           prop.site_url
-            ? `<div class="gsc-state-meta">دامنه پروژه: <bdi dir="ltr">${esc(prop.site_url)}</bdi></div>`
+            ? `<div class="gsc-state-meta">${tx("Project domain:", "دامنه پروژه:")} <bdi dir="ltr">${esc(prop.site_url)}</bdi></div>`
             : ""
         }
         ${
           isRestart
-            ? `<button type="button" class="btn btn-primary" onclick="window.loadSearchConsoleView()">بررسی مجدد اتصال</button>`
+            ? `<button type="button" class="btn btn-primary" onclick="window.loadSearchConsoleView()">${tx("Retry Connection", "بررسی مجدد اتصال")}</button>`
             : isEmptyCache
-            ? `<button type="button" class="btn btn-primary" onclick="window.syncGscLive(true)">دریافت اولین اسنپ‌شات از سرچ کنسول</button>`
-            : `<button type="button" class="btn btn-secondary" onclick="window.switchTab('settings_hub')">بررسی تنظیمات اتصال</button>`
+            ? `<button type="button" class="btn btn-primary" onclick="window.syncGscLive(true)">${tx("Fetch Initial Snapshot", "دریافت اولین اسنپ‌شات از سرچ کنسول")}</button>`
+            : `<button type="button" class="btn btn-secondary" onclick="window.switchTab('settings_hub')">${tx("Check Connection Settings", "بررسی تنظیمات اتصال")}</button>`
         }
       </div>
     `;
@@ -595,7 +685,7 @@
     const btn = document.getElementById("gscSyncNowBtn");
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "در حال همگام‌سازی...";
+      btn.textContent = tx("Syncing...", "در حال همگام‌سازی...");
     }
     try {
       const t = getTenant();
@@ -611,19 +701,19 @@
       });
       const data = await res.json();
       if (data.status === "SYNCED" || data.status === "CACHED") {
-        toast("داده‌های سرچ کنسول با موفقیت به‌روزرسانی شد.");
+        toast(tx("Search Console data updated successfully.", "داده‌های سرچ کنسول با موفقیت به‌روزرسانی شد."));
         GscState.cachedPayloads = {};
         loadGscCurrentSub();
       } else {
-        toast(data.error || data.message || "همگام‌سازی انجام نشد.", "error");
+        toast(data.error || data.message || tx("Sync failed.", "همگام‌سازی انجام نشد."), "error");
       }
     } catch (err) {
-      toast("خطا در ارتباط با سرور هنگام همگام‌سازی سرچ کنسول.", "error");
+      toast(tx("Server connection error while syncing Search Console.", "خطا در ارتباط با سرور هنگام همگام‌سازی سرچ کنسول."), "error");
     } finally {
       GscState.syncInProgress = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = "همگام‌سازی زنده";
+        btn.textContent = tx("Live Sync", "همگام‌سازی زنده");
       }
     }
   }
@@ -631,12 +721,20 @@
 
   async function loadGscCurrentSub() {
     const t = getTenant();
+    const body = document.getElementById("gscContentStage");
+    if (!t) {
+      resetGscState();
+      if (body) {
+        body.innerHTML = `<div class="panel gsc-state-panel"><h3>${tx("No active project selected", "پروژه فعالی انتخاب نشده است")}</h3><p>${tx("Create or select a project to inspect Search Console analytics.", "برای مشاهده تحلیل سرچ کنسول، یک پروژه ایجاد یا انتخاب کنید.")}</p></div>`;
+      }
+      return;
+    }
     if (GscState.lastTenant !== t) {
       GscState.lastTenant = t;
       GscState.cachedPayloads = {};
+      GscState.explorerQuery = "";
     }
 
-    const body = document.getElementById("gscContentStage");
     if (!body) return;
 
     body.innerHTML = `
@@ -646,7 +744,7 @@
         <div class="gsc-skeleton-card"></div>
         <div class="gsc-skeleton-card"></div>
       </div>
-      <div class="gsc-skeleton-panel">در حال بارگذاری داده‌های سرچ کنسول...</div>
+      <div class="gsc-skeleton-panel">${tx("Loading Search Console data...", "در حال بارگذاری داده‌های سرچ کنسول...")}</div>
     `;
 
     try {
@@ -675,9 +773,9 @@
       console.error("GSC load error:", err);
       body.innerHTML = `
         <div class="panel gsc-state-panel">
-          <h3>خطا در دریافت داده‌های سرچ کنسول</h3>
-          <p>در بارگذاری این بخش مشکلی پیش آمد. لطفاً دوباره تلاش کنید.</p>
-          <button type="button" class="btn btn-primary btn-sm" onclick="window.loadSearchConsoleView()">تلاش مجدد</button>
+          <h3>${tx("Failed to load Search Console data", "خطا در دریافت داده‌های سرچ کنسول")}</h3>
+          <p>${tx("Something went wrong while loading this section. Please try again.", "در بارگذاری این بخش مشکلی پیش آمد. لطفاً دوباره تلاش کنید.")}</p>
+          <button type="button" class="btn btn-primary btn-sm" onclick="window.loadSearchConsoleView()">${tx("Retry", "تلاش مجدد")}</button>
         </div>
       `;
     }
@@ -705,6 +803,7 @@
 
     // Update Insights badge in sidebar
     const insBadge = document.getElementById("gscInsightsBadge");
+    GscState.lastInsightsCount = ins.total_count || 0;
     if (insBadge) {
       if ((ins.total_count || 0) > 0) {
         insBadge.textContent = faNum(ins.total_count);
@@ -714,27 +813,37 @@
       }
     }
 
-    const deltaBadge = (val, invertGood = false, suffix = "٪", isSteps = false) => {
+    const deltaBadge = (val, invertGood = false, isSteps = false) => {
       const n = Number(val || 0);
       const isGood = invertGood ? n > 0 : n >= 0;
       const cls = n === 0 ? "flat" : isGood ? "up" : "down";
       const arrow = n > 0 ? "↑" : n < 0 ? "↓" : "";
+      const valStr = faDec(Math.abs(n), 1);
       const text = isSteps
-        ? `${faDec(Math.abs(n), 1)} پله ${n >= 0 ? "بهتر" : "بدتر"} از دوره‌ی قبل`
-        : `${faDec(Math.abs(n), 1)}${suffix} ${n >= 0 ? "بهتر" : "بدتر"} از دوره‌ی قبل`;
+        ? n >= 0
+          ? tx("{val} positions better vs prior period", "{val} پله بهتر از دوره‌ی قبل", { val: valStr })
+          : tx("{val} positions worse vs prior period", "{val} پله بدتر از دوره‌ی قبل", { val: valStr })
+        : n >= 0
+        ? tx("{val}% better vs prior period", "{val}٪ بهتر از دوره‌ی قبل", { val: valStr })
+        : tx("{val}% worse vs prior period", "{val}٪ بدتر از دوره‌ی قبل", { val: valStr });
       return `<div class="gsc-kpi-delta ${cls}"><span>${arrow} ${text}</span></div>`;
     };
 
     const buckets = pos.buckets || [];
     const totalQ = Math.max(pos.total_queries || 1, 1);
+    const currFrom = fmtDateLabel(p.date_from, p.jalali_from);
+    const currTo = fmtDateLabel(p.date_to, p.jalali_to);
+    const priorFrom = fmtDateLabel(p.prior_from, p.prior_jalali_from);
+    const priorTo = fmtDateLabel(p.prior_to, p.prior_jalali_to);
+    const lastDaysLabel = tx("Last {days} days", "{days} روز اخیر", { days: faNum(p.days) });
 
     container.innerHTML = `
       <!-- 4 Sparkline KPI Cards -->
       <div class="gsc-kpi-grid">
         <div class="gsc-kpi-card">
           <div class="gsc-kpi-head">
-            <span class="gsc-kpi-label">کلیک</span>
-            <span class="gsc-kpi-period">${faNum(p.days)} روز اخیر</span>
+            <span class="gsc-kpi-label">${tx("Clicks", "کلیک")}</span>
+            <span class="gsc-kpi-period">${lastDaysLabel}</span>
           </div>
           <div class="gsc-kpi-value">${faNum(k.clicks?.value)}</div>
           ${deltaBadge(k.clicks?.delta_pct)}
@@ -743,8 +852,8 @@
 
         <div class="gsc-kpi-card">
           <div class="gsc-kpi-head">
-            <span class="gsc-kpi-label">نمایش</span>
-            <span class="gsc-kpi-period">${faNum(p.days)} روز اخیر</span>
+            <span class="gsc-kpi-label">${tx("Impressions", "نمایش")}</span>
+            <span class="gsc-kpi-period">${lastDaysLabel}</span>
           </div>
           <div class="gsc-kpi-value">${faNum(k.impressions?.value)}</div>
           ${deltaBadge(k.impressions?.delta_pct)}
@@ -753,21 +862,21 @@
 
         <div class="gsc-kpi-card">
           <div class="gsc-kpi-head">
-            <span class="gsc-kpi-label">نرخ کلیک (CTR)</span>
-            <span class="gsc-kpi-period">${faNum(p.days)} روز اخیر</span>
+            <span class="gsc-kpi-label">${tx("Click-through Rate (CTR)", "نرخ کلیک (CTR)")}</span>
+            <span class="gsc-kpi-period">${lastDaysLabel}</span>
           </div>
-          <div class="gsc-kpi-value">${faDec(k.ctr?.value, 1)}٪</div>
+          <div class="gsc-kpi-value">${faDec(k.ctr?.value, 1)}${tx("%", "٪")}</div>
           ${deltaBadge(k.ctr?.delta_pct)}
           ${renderGscSparkline(k.ctr?.sparkline, (k.ctr?.delta_pct || 0) >= 0 ? "--accent-emerald" : "--accent-rose", "gscSpCtr")}
         </div>
 
         <div class="gsc-kpi-card">
           <div class="gsc-kpi-head">
-            <span class="gsc-kpi-label">میانگین جایگاه</span>
-            <span class="gsc-kpi-period">${faNum(p.days)} روز اخیر</span>
+            <span class="gsc-kpi-label">${tx("Average Position", "میانگین جایگاه")}</span>
+            <span class="gsc-kpi-period">${lastDaysLabel}</span>
           </div>
           <div class="gsc-kpi-value">${faDec(k.position?.value, 1)}</div>
-          ${deltaBadge(k.position?.delta_steps, true, "", true)}
+          ${deltaBadge(k.position?.delta_steps, true, true)}
           ${renderGscSparkline(k.position?.sparkline, (k.position?.delta_steps || 0) >= 0 ? "--accent-emerald" : "--accent-rose", "gscSpPos")}
         </div>
       </div>
@@ -777,15 +886,15 @@
         <div class="panel gsc-trend-panel">
           <div class="panel-header">
             <div>
-              <h3>روند کلیک‌ها</h3>
-              <span class="gsc-sub-caption">${faNum(p.days)} روز اخیر (${esc(p.jalali_from)} تا ${esc(p.jalali_to)})</span>
+              <h3>${tx("Click Trend", "روند کلیک‌ها")}</h3>
+              <span class="gsc-sub-caption">${tx("Last {days} days ({from} to {to})", "{days} روز اخیر ({from} تا {to})", { days: faNum(p.days), from: esc(currFrom), to: esc(currTo) })}</span>
             </div>
-            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('performance')">عملکرد کامل سایت ←</button>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('performance')">${tx("Full Performance →", "عملکرد کامل سایت ←")}</button>
           </div>
-          <p class="gsc-narrative">${esc(data.trend?.summary_sentence_fa || "")}</p>
+          <p class="gsc-narrative">${esc(data.trend?.summary_sentence || data.trend?.summary_sentence_fa || "")}</p>
           <div class="gsc-chart-legend">
-            <span><i class="gsc-leg-line solid"></i> دوره‌ی جاری (${esc(p.jalali_from)} تا ${esc(p.jalali_to)})</span>
-            <span><i class="gsc-leg-line dashed"></i> دوره‌ی قبل (${esc(p.prior_jalali_from)} تا ${esc(p.prior_jalali_to)})</span>
+            <span><i class="gsc-leg-line solid"></i> ${tx("Current period ({from} to {to})", "دوره‌ی جاری ({from} تا {to})", { from: esc(currFrom), to: esc(currTo) })}</span>
+            <span><i class="gsc-leg-line dashed"></i> ${tx("Prior period ({from} to {to})", "دوره‌ی قبل ({from} تا {to})", { from: esc(priorFrom), to: esc(priorTo) })}</span>
           </div>
           <div id="gscOverviewClickChart"></div>
         </div>
@@ -793,15 +902,19 @@
         <div class="panel gsc-pos-panel">
           <div class="panel-header">
             <div>
-              <h3>جایگاه عبارت‌ها</h3>
-              <span class="gsc-sub-caption">${faNum(pos.total_queries || 0)} عبارت فعال</span>
+              <h3>${tx("Query Rankings", "جایگاه عبارت‌ها")}</h3>
+              <span class="gsc-sub-caption">${tx("{count} active queries", "{count} عبارت فعال", { count: faNum(pos.total_queries || 0) })}</span>
             </div>
-            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('performance')">همه‌ی کلمات ←</button>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('performance')">${tx("All Queries →", "همه‌ی کلمات ←")}</button>
           </div>
           <p class="gsc-pos-lead">
-            <strong>${faDec(pos.first_page_pct || 0, 0)}٪</strong> از ${faNum(pos.total_queries || 0)} عبارت در صفحه‌ی اول گوگل (جایگاه ۱ تا ۱۰) قرار دارند.
+            ${tx(
+              "<strong>{pct}%</strong> of {total} queries rank on Google's first page (positions 1–10).",
+              "<strong>{pct}٪</strong> از {total} عبارت در صفحه‌ی اول گوگل (جایگاه ۱ تا ۱۰) قرار دارند.",
+              { pct: faDec(pos.first_page_pct || 0, 0), total: faNum(pos.total_queries || 0) }
+            )}
           </p>
-          <div class="gsc-pos-bar" aria-label="نمودار توزیع جایگاه کلمات">
+          <div class="gsc-pos-bar" aria-label="${tx("Query position distribution chart", "نمودار توزیع جایگاه کلمات")}">
             ${buckets
               .map(
                 (b) =>
@@ -816,7 +929,7 @@
               <div class="gsc-pos-row">
                 <span class="gsc-pos-name"><i class="gsc-dot tone-${b.tone}"></i>${esc(b.label)}</span>
                 <span class="gsc-pos-count">${faNum(b.count)}</span>
-                <span class="gsc-pos-pct">${faDec(b.pct, 0)}٪</span>
+                <span class="gsc-pos-pct">${faDec(b.pct, 0)}${tx("%", "٪")}</span>
               </div>
             `
               )
@@ -824,9 +937,13 @@
           </div>
           <button type="button" class="gsc-callout-box" onclick="window.openGscSection('insights')">
             <span>
-              <strong>${faNum(buckets[2]?.count || 0)} عبارت</strong> در جایگاه ۱۱ تا ۲۰ هستند و با بهبود محتوای صفحه‌ی مربوطه می‌توانند وارد صفحه‌ی اول شوند.
+              ${tx(
+                "<strong>{count} queries</strong> rank in positions 11–20 and can reach page 1 with targeted page optimizations.",
+                "<strong>{count} عبارت</strong> در جایگاه ۱۱ تا ۲۰ هستند و با بهبود محتوای صفحه‌ی مربوطه می‌توانند وارد صفحه‌ی اول شوند.",
+                { count: faNum(buckets[2]?.count || 0) }
+              )}
             </span>
-            <span class="gsc-callout-cta">فرصت‌های رشد ←</span>
+            <span class="gsc-callout-cta">${tx("Growth Opportunities →", "فرصت‌های رشد ←")}</span>
           </button>
         </div>
       </div>
@@ -836,38 +953,38 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <h3>تغییرات (${faNum(p.days)} روز اخیر در برابر قبل)</h3>
-              <span class="gsc-sub-caption">خالص تغییرات: <strong dir="ltr">${ch.net_clicks >= 0 ? "+" : ""}${faNum(ch.net_clicks)}</strong> کلیک</span>
+              <h3>${tx("Changes (Last {days} days vs prior)", "تغییرات ({days} روز اخیر در برابر قبل)", { days: faNum(p.days) })}</h3>
+              <span class="gsc-sub-caption">${tx("Net change:", "خالص تغییرات:")} <strong dir="ltr">${ch.net_clicks >= 0 ? "+" : ""}${faNum(ch.net_clicks)}</strong> ${tx("clicks", "کلیک")}</span>
             </div>
-            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('changes')">نمای کلی تغییرات ←</button>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('changes')">${tx("Changes Overview →", "نمای کلی تغییرات ←")}</button>
           </div>
           <div class="gsc-mini-stats-4">
             <div class="gsc-mini-box up">
               <div class="gsc-mini-val">+${faNum(ch.pages_growth_clicks)}</div>
-              <div class="gsc-mini-lbl">${faNum(ch.pages_growth_count)} صفحه با رشد</div>
+              <div class="gsc-mini-lbl">${tx("{count} growing pages", "{count} صفحه با رشد", { count: faNum(ch.pages_growth_count) })}</div>
             </div>
             <div class="gsc-mini-box down">
               <div class="gsc-mini-val">${faNum(ch.pages_drop_clicks)}</div>
-              <div class="gsc-mini-lbl">${faNum(ch.pages_drop_count)} صفحه با افت</div>
+              <div class="gsc-mini-lbl">${tx("{count} dropping pages", "{count} صفحه با افت", { count: faNum(ch.pages_drop_count) })}</div>
             </div>
             <div class="gsc-mini-box info">
               <div class="gsc-mini-val">${faNum(ch.pages_new_count)}</div>
-              <div class="gsc-mini-lbl">صفحه جدید دیده‌شده</div>
+              <div class="gsc-mini-lbl">${tx("Newly seen pages", "صفحه جدید دیده‌شده")}</div>
             </div>
             <div class="gsc-mini-box warn">
               <div class="gsc-mini-val">${faNum(ch.anomalies_count)}</div>
-              <div class="gsc-mini-lbl">ناهنجاری آماری Z-Score</div>
+              <div class="gsc-mini-lbl">${tx("Z-Score anomalies", "ناهنجاری آماری Z-Score")}</div>
             </div>
           </div>
           <div class="gsc-changes-hints">
             ${
               ch.top_dropping_page
-                ? `<div class="gsc-hint-row"><span>بیشترین افت:</span> <button type="button" class="gsc-link-btn" data-explore-type='url' data-explore-val="${esc(ch.top_dropping_page.key)}"><bdi dir="ltr">${esc(ch.top_dropping_page.short_key)}</bdi></button> <span class="gsc-delta-neg">(${faNum(ch.top_dropping_page.clicks_delta)} کلیک)</span></div>`
+                ? `<div class="gsc-hint-row"><span>${tx("Biggest drop:", "بیشترین افت:")}</span> <button type="button" class="gsc-link-btn" data-explore-type='url' data-explore-val="${esc(ch.top_dropping_page.key)}"><bdi dir="ltr">${esc(ch.top_dropping_page.short_key)}</bdi></button> <span class="gsc-delta-neg">(${faNum(ch.top_dropping_page.clicks_delta)} ${tx("clicks", "کلیک")})</span></div>`
                 : ""
             }
             ${
               ch.top_growing_page
-                ? `<div class="gsc-hint-row"><span>بیشترین رشد:</span> <button type="button" class="gsc-link-btn" data-explore-type='url' data-explore-val="${esc(ch.top_growing_page.key)}"><bdi dir="ltr">${esc(ch.top_growing_page.short_key)}</bdi></button> <span class="gsc-delta-pos">(+${faNum(ch.top_growing_page.clicks_delta)} کلیک)</span></div>`
+                ? `<div class="gsc-hint-row"><span>${tx("Biggest gain:", "بیشترین رشد:")}</span> <button type="button" class="gsc-link-btn" data-explore-type='url' data-explore-val="${esc(ch.top_growing_page.key)}"><bdi dir="ltr">${esc(ch.top_growing_page.short_key)}</bdi></button> <span class="gsc-delta-pos">(+${faNum(ch.top_growing_page.clicks_delta)} ${tx("clicks", "کلیک")})</span></div>`
                 : ""
             }
           </div>
@@ -876,10 +993,10 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <h3>کارهای پیشنهادی</h3>
-              <span class="gsc-sub-caption">${faNum(ins.total_count)} کار • تخمین کلیک قابل‌کسب ≈ ${faNum(ins.estimated_monthly_gain)} در ماه</span>
+              <h3>${tx("Recommended Actions", "کارهای پیشنهادی")}</h3>
+              <span class="gsc-sub-caption">${tx("{count} actions • Est. upside ≈ {gain}/mo", "{count} کار • تخمین کلیک قابل‌کسب ≈ {gain} در ماه", { count: faNum(ins.total_count), gain: faNum(ins.estimated_monthly_gain) })}</span>
             </div>
-            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('insights')">همه‌ی فرصت‌ها ←</button>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('insights')">${tx("All Opportunities →", "همه‌ی فرصت‌ها ←")}</button>
           </div>
           <div class="gsc-insight-mini-list">
             ${
@@ -891,21 +1008,21 @@
                     <div class="gsc-insight-mini-top">
                       ${priorityBadgeFa(it.priority)}
                       <span class="gsc-insight-type">${esc(it.type_label)}</span>
-                      ${it.estimated_monthly_gain ? `<span class="gsc-gain-tag">≈ +${faNum(it.estimated_monthly_gain)} کلیک/ماه</span>` : ""}
+                      ${it.estimated_monthly_gain ? `<span class="gsc-gain-tag">${tx("≈ +{gain} clicks/mo", "≈ +{gain} کلیک/ماه", { gain: faNum(it.estimated_monthly_gain) })}</span>` : ""}
                     </div>
                     <div class="gsc-insight-mini-desc">${esc(it.title)}</div>
                     <div class="gsc-insight-mini-actions">
                       ${
                         it.query
-                          ? `<button type="button" class="gsc-link-btn" data-explore-type='query' data-explore-val="${esc(it.query)}">بررسی «${esc(it.query)}» در کاوشگر ←</button>`
-                          : `<button type="button" class="gsc-link-btn" data-explore-type='url' data-explore-val="${esc(it.page)}">بررسی صفحه در کاوشگر ←</button>`
+                          ? `<button type="button" class="gsc-link-btn" data-explore-type='query' data-explore-val="${esc(it.query)}">${tx('Inspect "{q}" in Explorer →', "بررسی «{q}» در کاوشگر ←", { q: esc(it.query) })}</button>`
+                          : `<button type="button" class="gsc-link-btn" data-explore-type='url' data-explore-val="${esc(it.page)}">${tx("Inspect page in Explorer →", "بررسی صفحه در کاوشگر ←")}</button>`
                       }
                     </div>
                   </div>
                 `
                     )
                     .join("")
-                : `<div class="gsc-empty-mini">در این بازه کار پیشنهادی فوری شناسایی نشد.</div>`
+                : `<div class="gsc-empty-mini">${tx("No urgent action items detected in this period.", "در این بازه کار پیشنهادی فوری شناسایی نشد.")}</div>`
             }
           </div>
         </div>
@@ -915,12 +1032,12 @@
       <div class="gsc-two-col-grid">
         <div class="panel">
           <div class="panel-header">
-            <h3>پرکلیک‌ترین عبارت‌ها</h3>
-            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('performance')">مشاهده کامل ←</button>
+            <h3>${tx("Top Queries by Clicks", "پرکلیک‌ترین عبارت‌ها")}</h3>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('performance')">${tx("View All →", "مشاهده کامل ←")}</button>
           </div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>عبارت جست‌وجو</th><th>کلیک</th><th>نمایش</th><th>جایگاه</th></tr></thead>
+              <thead><tr><th>${tx("Search Query", "عبارت جست‌وجو")}</th><th>${tx("Clicks", "کلیک")}</th><th>${tx("Impressions", "نمایش")}</th><th>${tx("Position", "جایگاه")}</th></tr></thead>
               <tbody>
                 ${(data.top_queries || [])
                   .map(
@@ -941,12 +1058,12 @@
 
         <div class="panel">
           <div class="panel-header">
-            <h3>پرکلیک‌ترین صفحه‌ها</h3>
-            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('performance')">مشاهده کامل ←</button>
+            <h3>${tx("Top Pages by Clicks", "پرکلیک‌ترین صفحه‌ها")}</h3>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="window.openGscSection('performance')">${tx("View All →", "مشاهده کامل ←")}</button>
           </div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>صفحه</th><th>کلیک</th><th>نمایش</th><th>جایگاه</th></tr></thead>
+              <thead><tr><th>${tx("Page", "صفحه")}</th><th>${tx("Clicks", "کلیک")}</th><th>${tx("Impressions", "نمایش")}</th><th>${tx("Position", "جایگاه")}</th></tr></thead>
               <tbody>
                 ${(data.top_pages || [])
                   .map(
@@ -970,8 +1087,8 @@
     mountDualTrendChart(document.getElementById("gscOverviewClickChart"), data.trend?.series || [], {
       metric: "clicks",
       colorVar: "--accent-emerald",
-      unitLabel: "کلیک",
-      ariaLabel: "نمودار مقایسه روند کلیک‌های دوره جاری در برابر دوره قبل",
+      unitLabel: tx("clicks", "کلیک"),
+      ariaLabel: tx("Comparison chart of current vs prior period clicks", "نمودار مقایسه روند کلیک‌های دوره جاری در برابر دوره قبل"),
     });
   }
 
@@ -998,9 +1115,9 @@
       <!-- Filter Bar -->
       <div class="panel gsc-filter-bar">
         <div class="gsc-filter-group">
-          <label for="gscPerfCountry">کشور:</label>
+          <label for="gscPerfCountry">${tx("Country:", "کشور:")}</label>
           <select id="gscPerfCountry" class="select-filter">
-            <option value="ALL" ${GscState.country === "ALL" ? "selected" : ""}>همه‌ی کشورها</option>
+            <option value="ALL" ${GscState.country === "ALL" ? "selected" : ""}>${tx("All Countries", "همه‌ی کشورها")}</option>
             ${(f.available_countries || [])
               .map(
                 (c) => `<option value="${esc(c.code)}" ${GscState.country === c.code ? "selected" : ""}>${esc(c.label)} (${faNum(c.clicks)})</option>`
@@ -1010,59 +1127,59 @@
         </div>
 
         <div class="gsc-filter-group">
-          <label for="gscPerfDevice">دستگاه:</label>
+          <label for="gscPerfDevice">${tx("Device:", "دستگاه:")}</label>
           <select id="gscPerfDevice" class="select-filter">
-            <option value="ALL" ${GscState.device === "ALL" ? "selected" : ""}>همه‌ی دستگاه‌ها</option>
-            <option value="MOBILE" ${GscState.device === "MOBILE" ? "selected" : ""}>موبایل</option>
-            <option value="DESKTOP" ${GscState.device === "DESKTOP" ? "selected" : ""}>دسکتاپ</option>
-            <option value="TABLET" ${GscState.device === "TABLET" ? "selected" : ""}>تبلت</option>
+            <option value="ALL" ${GscState.device === "ALL" ? "selected" : ""}>${tx("All Devices", "همه‌ی دستگاه‌ها")}</option>
+            <option value="MOBILE" ${GscState.device === "MOBILE" ? "selected" : ""}>${tx("Mobile", "موبایل")}</option>
+            <option value="DESKTOP" ${GscState.device === "DESKTOP" ? "selected" : ""}>${tx("Desktop", "دسکتاپ")}</option>
+            <option value="TABLET" ${GscState.device === "TABLET" ? "selected" : ""}>${tx("Tablet", "تبلت")}</option>
           </select>
         </div>
 
         <div class="gsc-filter-group">
-          <label for="gscPerfBrand">تفکیک برند:</label>
+          <label for="gscPerfBrand">${tx("Brand Split:", "تفکیک برند:")}</label>
           <select id="gscPerfBrand" class="select-filter">
-            <option value="ALL" ${GscState.brandFilter === "ALL" ? "selected" : ""}>همه کوئری‌ها</option>
-            <option value="NON_BRANDED" ${GscState.brandFilter === "NON_BRANDED" ? "selected" : ""}>فقط غیربرند (${faNum(bs.non_branded_clicks || 0)} کلیک)</option>
-            <option value="BRANDED" ${GscState.brandFilter === "BRANDED" ? "selected" : ""}>فقط برند (${faNum(bs.branded_clicks || 0)} کلیک)</option>
+            <option value="ALL" ${GscState.brandFilter === "ALL" ? "selected" : ""}>${tx("All Queries", "همه کوئری‌ها")}</option>
+            <option value="NON_BRANDED" ${GscState.brandFilter === "NON_BRANDED" ? "selected" : ""}>${tx("Non-branded only ({count} clicks)", "فقط غیربرند ({count} کلیک)", { count: faNum(bs.non_branded_clicks || 0) })}</option>
+            <option value="BRANDED" ${GscState.brandFilter === "BRANDED" ? "selected" : ""}>${tx("Branded only ({count} clicks)", "فقط برند ({count} کلیک)", { count: faNum(bs.branded_clicks || 0) })}</option>
           </select>
         </div>
 
         <div class="gsc-filter-group grow">
-          <input type="text" id="gscPerfSearch" class="search-input" dir="auto" value="${esc(GscState.perfSearch)}" placeholder="فیلتر کلمه یا آدرس صفحه...">
-          <button type="button" class="btn btn-primary btn-sm" id="gscPerfApplyBtn">اعمال</button>
+          <input type="text" id="gscPerfSearch" class="search-input" dir="auto" value="${esc(GscState.perfSearch)}" placeholder="${tx("Filter query or page URL...", "فیلتر کلمه یا آدرس صفحه...")}">
+          <button type="button" class="btn btn-primary btn-sm" id="gscPerfApplyBtn">${tx("Apply", "اعمال")}</button>
         </div>
       </div>
 
       <!-- 5 KPIs including Potential Lost Traffic -->
       <div class="gsc-kpi-grid five">
         <div class="gsc-kpi-card">
-          <div class="gsc-kpi-label">کل کلیک‌ها</div>
+          <div class="gsc-kpi-label">${tx("Total Clicks", "کل کلیک‌ها")}</div>
           <div class="gsc-kpi-value">${faNum(k.clicks?.value)}</div>
-          <div class="gsc-kpi-delta ${(k.clicks?.delta_pct || 0) >= 0 ? "up" : "down"}">${faDec(Math.abs(k.clicks?.delta_pct || 0), 1)}٪ ${(k.clicks?.delta_pct || 0) >= 0 ? "بیشتر" : "کمتر"} از قبل</div>
+          <div class="gsc-kpi-delta ${(k.clicks?.delta_pct || 0) >= 0 ? "up" : "down"}">${(k.clicks?.delta_pct || 0) >= 0 ? tx("{val}% higher vs prior", "{val}٪ بیشتر از قبل", { val: faDec(Math.abs(k.clicks?.delta_pct || 0), 1) }) : tx("{val}% lower vs prior", "{val}٪ کمتر از قبل", { val: faDec(Math.abs(k.clicks?.delta_pct || 0), 1) })}</div>
         </div>
         <div class="gsc-kpi-card">
-          <div class="gsc-kpi-label">کل نمایش‌ها</div>
+          <div class="gsc-kpi-label">${tx("Total Impressions", "کل نمایش‌ها")}</div>
           <div class="gsc-kpi-value">${faNum(k.impressions?.value)}</div>
-          <div class="gsc-kpi-delta ${(k.impressions?.delta_pct || 0) >= 0 ? "up" : "down"}">${faDec(Math.abs(k.impressions?.delta_pct || 0), 1)}٪ ${(k.impressions?.delta_pct || 0) >= 0 ? "بیشتر" : "کمتر"} از قبل</div>
+          <div class="gsc-kpi-delta ${(k.impressions?.delta_pct || 0) >= 0 ? "up" : "down"}">${(k.impressions?.delta_pct || 0) >= 0 ? tx("{val}% higher vs prior", "{val}٪ بیشتر از قبل", { val: faDec(Math.abs(k.impressions?.delta_pct || 0), 1) }) : tx("{val}% lower vs prior", "{val}٪ کمتر از قبل", { val: faDec(Math.abs(k.impressions?.delta_pct || 0), 1) })}</div>
         </div>
         <div class="gsc-kpi-card">
-          <div class="gsc-kpi-label">میانگین CTR</div>
-          <div class="gsc-kpi-value">${faDec(k.ctr?.value, 1)}٪</div>
-          <div class="gsc-kpi-delta ${(k.ctr?.delta_pct || 0) >= 0 ? "up" : "down"}">${faDec(Math.abs(k.ctr?.delta_pct || 0), 1)}٪ نسبت به قبل</div>
+          <div class="gsc-kpi-label">${tx("Average CTR", "میانگین CTR")}</div>
+          <div class="gsc-kpi-value">${faDec(k.ctr?.value, 1)}${tx("%", "٪")}</div>
+          <div class="gsc-kpi-delta ${(k.ctr?.delta_pct || 0) >= 0 ? "up" : "down"}">${tx("{val}% vs prior", "{val}٪ نسبت به قبل", { val: faDec(Math.abs(k.ctr?.delta_pct || 0), 1) })}</div>
         </div>
         <div class="gsc-kpi-card">
-          <div class="gsc-kpi-label">میانگین جایگاه</div>
+          <div class="gsc-kpi-label">${tx("Average Position", "میانگین جایگاه")}</div>
           <div class="gsc-kpi-value">${faDec(k.position?.value, 1)}</div>
-          <div class="gsc-kpi-delta ${(k.position?.delta_steps || 0) >= 0 ? "up" : "down"}">${faDec(Math.abs(k.position?.delta_steps || 0), 1)} پله ${(k.position?.delta_steps || 0) >= 0 ? "بهتر" : "بدتر"}</div>
+          <div class="gsc-kpi-delta ${(k.position?.delta_steps || 0) >= 0 ? "up" : "down"}">${(k.position?.delta_steps || 0) >= 0 ? tx("{val} positions better", "{val} پله بهتر", { val: faDec(Math.abs(k.position?.delta_steps || 0), 1) }) : tx("{val} positions worse", "{val} پله بدتر", { val: faDec(Math.abs(k.position?.delta_steps || 0), 1) })}</div>
         </div>
         <div class="gsc-kpi-card">
           <div class="gsc-kpi-head">
-            <span class="gsc-kpi-label">ترافیک بالقوه ازدست‌رفته</span>
+            <span class="gsc-kpi-label">${tx("Potential Lost Traffic", "ترافیک بالقوه ازدست‌رفته")}</span>
             <span class="provenance-tag hypothesis">MODEL_HYPOTHESIS</span>
           </div>
           <div class="gsc-kpi-value">≈ ${faNum(lost28.value || 0)}</div>
-          <div class="gsc-kpi-period">تخمین کلیک در ۲۸ روز با بهبود CTR</div>
+          <div class="gsc-kpi-period">${tx("Est. 28-day clicks from CTR optimization", "تخمین کلیک در ۲۸ روز با بهبود CTR")}</div>
         </div>
       </div>
 
@@ -1070,14 +1187,14 @@
       <div class="gsc-two-col-grid">
         <div class="panel">
           <div class="panel-header">
-            <h3>روند کلیک در برابر دوره‌ی قبل</h3>
+            <h3>${tx("Clicks Trend vs Prior Period", "روند کلیک در برابر دوره‌ی قبل")}</h3>
             <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
           </div>
           <div id="gscPerfClicksChart"></div>
         </div>
         <div class="panel">
           <div class="panel-header">
-            <h3>روند نمایش در برابر دوره‌ی قبل</h3>
+            <h3>${tx("Impressions Trend vs Prior Period", "روند نمایش در برابر دوره‌ی قبل")}</h3>
             <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
           </div>
           <div id="gscPerfImpChart"></div>
@@ -1088,14 +1205,14 @@
       <div class="panel">
         <div class="panel-header">
           <div class="subtab-bar" style="margin-bottom:0;">
-            <button type="button" class="subtab-btn ${GscState.perfTab === "queries" ? "active" : ""}" id="gscPerfTabQueries">همه‌ی عبارت‌ها (${faNum(data.queries_total)})</button>
-            <button type="button" class="subtab-btn ${GscState.perfTab === "pages" ? "active" : ""}" id="gscPerfTabPages">همه‌ی صفحه‌ها (${faNum(data.pages_total)})</button>
+            <button type="button" class="subtab-btn ${GscState.perfTab === "queries" ? "active" : ""}" id="gscPerfTabQueries">${tx("All Queries ({count})", "همه‌ی عبارت‌ها ({count})", { count: faNum(data.queries_total) })}</button>
+            <button type="button" class="subtab-btn ${GscState.perfTab === "pages" ? "active" : ""}" id="gscPerfTabPages">${tx("All Pages ({count})", "همه‌ی صفحه‌ها ({count})", { count: faNum(data.pages_total) })}</button>
           </div>
           <div class="gsc-filter-group">
-            <label for="gscPerfLimit">تعداد ردیف:</label>
+            <label for="gscPerfLimit">${tx("Rows:", "تعداد ردیف:")}</label>
             <select id="gscPerfLimit" class="select-filter">
               ${[25, 50, 100, 500, 5000]
-                .map((n) => `<option value="${n}" ${GscState.perfLimit === n ? "selected" : ""}>${n === 5000 ? "همه" : faNum(n) + " ردیف"}</option>`)
+                .map((n) => `<option value="${n}" ${GscState.perfLimit === n ? "selected" : ""}>${n === 5000 ? tx("All", "همه") : tx("{n} rows", "{n} ردیف", { n: faNum(n) })}</option>`)
                 .join("")}
             </select>
           </div>
@@ -1107,12 +1224,12 @@
     mountDualTrendChart(document.getElementById("gscPerfClicksChart"), data.trend?.series || [], {
       metric: "clicks",
       colorVar: "--accent-emerald",
-      unitLabel: "کلیک",
+      unitLabel: tx("clicks", "کلیک"),
     });
     mountDualTrendChart(document.getElementById("gscPerfImpChart"), data.trend?.series || [], {
       metric: "impressions",
       colorVar: "--accent-primary",
-      unitLabel: "نمایش",
+      unitLabel: tx("impressions", "نمایش"),
     });
 
     const renderPerfTable = () => {
@@ -1122,17 +1239,17 @@
         const rows = data.queries || [];
         wrap.innerHTML = rows.length
           ? `<table class="data-table">
-              <thead><tr><th>عبارت جست‌وجو</th><th>نوع</th><th>کلیک</th><th>نمایش</th><th>CTR</th><th>جایگاه</th></tr></thead>
+              <thead><tr><th>${tx("Search Query", "عبارت جست‌وجو")}</th><th>${tx("Type", "نوع")}</th><th>${tx("Clicks", "کلیک")}</th><th>${tx("Impressions", "نمایش")}</th><th>CTR</th><th>${tx("Position", "جایگاه")}</th></tr></thead>
               <tbody>
                 ${rows
                   .map(
                     (q) => `
                   <tr>
                     <td><button type="button" class="gsc-link-btn" data-explore-type='query' data-explore-val="${esc(q.query)}">${esc(q.query)}</button></td>
-                    <td><span class="gsc-tag ${q.is_branded ? "brand" : "nonbrand"}">${q.is_branded ? "برند" : "غیربرند"}</span></td>
+                    <td><span class="gsc-tag ${q.is_branded ? "brand" : "nonbrand"}">${q.is_branded ? tx("Branded", "برند") : tx("Non-branded", "غیربرند")}</span></td>
                     <td class="gsc-num">${faNum(q.clicks)}</td>
                     <td class="gsc-num">${faNum(q.impressions)}</td>
-                    <td class="gsc-num">${faDec(q.ctr_pct, 1)}٪</td>
+                    <td class="gsc-num">${faDec(q.ctr_pct, 1)}${tx("%", "٪")}</td>
                     <td class="gsc-num">${faDec(q.position, 1)}</td>
                   </tr>
                 `
@@ -1140,12 +1257,12 @@
                   .join("")}
               </tbody>
             </table>`
-          : `<div class="gsc-empty-mini">عبارتی با این فیلتر یافت نشد.</div>`;
+          : `<div class="gsc-empty-mini">${tx("No queries match this filter.", "عبارتی با این فیلتر یافت نشد.")}</div>`;
       } else {
         const rows = data.pages || [];
         wrap.innerHTML = rows.length
           ? `<table class="data-table">
-              <thead><tr><th>آدرس صفحه</th><th>کلیک</th><th>نمایش</th><th>CTR</th><th>جایگاه</th></tr></thead>
+              <thead><tr><th>${tx("Page URL", "آدرس صفحه")}</th><th>${tx("Clicks", "کلیک")}</th><th>${tx("Impressions", "نمایش")}</th><th>CTR</th><th>${tx("Position", "جایگاه")}</th></tr></thead>
               <tbody>
                 ${rows
                   .map(
@@ -1154,7 +1271,7 @@
                     <td><button type="button" class="gsc-link-btn" data-explore-type='url' data-explore-val="${esc(pg.url)}"><bdi dir="ltr">${esc(pg.short_url)}</bdi></button></td>
                     <td class="gsc-num">${faNum(pg.clicks)}</td>
                     <td class="gsc-num">${faNum(pg.impressions)}</td>
-                    <td class="gsc-num">${faDec(pg.ctr_pct, 1)}٪</td>
+                    <td class="gsc-num">${faDec(pg.ctr_pct, 1)}${tx("%", "٪")}</td>
                     <td class="gsc-num">${faDec(pg.position, 1)}</td>
                   </tr>
                 `
@@ -1162,7 +1279,7 @@
                   .join("")}
               </tbody>
             </table>`
-          : `<div class="gsc-empty-mini">صفحه‌ای با این فیلتر یافت نشد.</div>`;
+          : `<div class="gsc-empty-mini">${tx("No pages match this filter.", "صفحه‌ای با این فیلتر یافت نشد.")}</div>`;
       }
     };
     renderPerfTable();
@@ -1209,11 +1326,11 @@
     const decay = ch.content_decay || [];
 
     const tabs = [
-      { id: "overview", label: "نمای کلی تغییرات" },
-      { id: "pages_diff", label: `صفحه‌ها: رشد و افت (${faNum((pg.growth_count || 0) + (pg.drop_count || 0))})` },
-      { id: "pages_flow", label: `صفحه‌ها: جدید و گمشده (${faNum((pg.new_count || 0) + (pg.lost_count || 0))})` },
-      { id: "queries_diff", label: `کلمه‌ها: رشد و افت (${faNum((qr.growth_count || 0) + (qr.drop_count || 0))})` },
-      { id: "queries_flow", label: `کلمه‌ها: جدید و گمشده (${faNum((qr.new_count || 0) + (qr.lost_count || 0))})` },
+      { id: "overview", label: tx("Changes Overview", "نمای کلی تغییرات") },
+      { id: "pages_diff", label: `${tx("Pages: Growth & Drop", "صفحه‌ها: رشد و افت")} (${faNum((pg.growth_count || 0) + (pg.drop_count || 0))})` },
+      { id: "pages_flow", label: `${tx("Pages: New & Lost", "صفحه‌ها: جدید و گمشده")} (${faNum((pg.new_count || 0) + (pg.lost_count || 0))})` },
+      { id: "queries_diff", label: `${tx("Queries: Growth & Drop", "کلمه‌ها: رشد و افت")} (${faNum((qr.growth_count || 0) + (qr.drop_count || 0))})` },
+      { id: "queries_flow", label: `${tx("Queries: New & Lost", "کلمه‌ها: جدید و گمشده")} (${faNum((qr.new_count || 0) + (qr.lost_count || 0))})` },
     ];
 
     const renderDiffSection = (diffObj, isPage) => {
@@ -1227,58 +1344,60 @@
       const filteredDrops = (diffObj.drop || []).filter(
         (d) => GscState.changesDropFilter === "ALL" || d.drop_cause === GscState.changesDropFilter
       );
+      const pctSym = tx("%", "٪");
+      const arrowSym = tx("→", "←");
 
       return `
         <div class="gsc-kpi-grid">
-          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${isPage ? "صفحه‌های با رشد" : "کلمه‌های با رشد"}</div><div class="gsc-kpi-value up">+${faNum(diffObj.total_gain_clicks)} کلیک</div><div class="gsc-kpi-period">${faNum(diffObj.growth_count)} مورد</div></div>
-          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${isPage ? "صفحه‌های با افت" : "کلمه‌های با افت"}</div><div class="gsc-kpi-value down">${faNum(diffObj.total_loss_clicks)} کلیک</div><div class="gsc-kpi-period">${faNum(diffObj.drop_count)} مورد</div></div>
-          <div class="gsc-kpi-card"><div class="gsc-kpi-label">خالص تغییر کلیک</div><div class="gsc-kpi-value">${diffObj.net_clicks >= 0 ? "+" : ""}${faNum(diffObj.net_clicks)}</div><div class="gsc-kpi-period">رشد منهای افت</div></div>
+          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${isPage ? tx("Growing Pages", "صفحه‌های با رشد") : tx("Growing Queries", "کلمه‌های با رشد")}</div><div class="gsc-kpi-value up">+${faNum(diffObj.total_gain_clicks)} ${tx("clicks", "کلیک")}</div><div class="gsc-kpi-period">${tx("{count} items", "{count} مورد", { count: faNum(diffObj.growth_count) })}</div></div>
+          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${isPage ? tx("Declining Pages", "صفحه‌های با افت") : tx("Declining Queries", "کلمه‌های با افت")}</div><div class="gsc-kpi-value down">${faNum(diffObj.total_loss_clicks)} ${tx("clicks", "کلیک")}</div><div class="gsc-kpi-period">${tx("{count} items", "{count} مورد", { count: faNum(diffObj.drop_count) })}</div></div>
+          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Net Click Change", "خالص تغییر کلیک")}</div><div class="gsc-kpi-value">${diffObj.net_clicks >= 0 ? "+" : ""}${faNum(diffObj.net_clicks)}</div><div class="gsc-kpi-period">${tx("Gains minus losses", "رشد منهای افت")}</div></div>
           <div class="gsc-kpi-card">
-            <div class="gsc-kpi-label">ترازوی رشد و افت</div>
+            <div class="gsc-kpi-label">${tx("Gain vs. Loss Balance", "ترازوی رشد و افت")}</div>
             <div class="gsc-balance-bar"><span class="up" style="width:${gainPct}%"></span><span class="down" style="width:${lossPct}%"></span></div>
-            <div class="gsc-kpi-period">+${faNum(gainAbs)} سبز · −${faNum(lossAbs)} قرمز</div>
+            <div class="gsc-kpi-period">${tx("+{gain} gain · -{loss} loss", "+{gain} سبز · −{loss} قرمز", { gain: faNum(gainAbs), loss: faNum(lossAbs) })}</div>
           </div>
         </div>
 
         <div class="gsc-two-col-grid">
           <div class="panel">
-            <div class="panel-header"><h3>بیشترین رشد (${faNum(diffObj.growth_count)})</h3></div>
+            <div class="panel-header"><h3>${tx("Top Gainers ({count})", "بیشترین رشد ({count})", { count: faNum(diffObj.growth_count) })}</h3></div>
             <div class="table-responsive">
               <table class="data-table">
-                <thead><tr><th>${isPage ? "صفحه" : "کلمه"}</th><th>کلیک (قبل ← اخیر)</th><th>نمایش</th><th>جایگاه</th><th>سهم</th></tr></thead>
+                <thead><tr><th>${isPage ? tx("Page", "صفحه") : tx("Query", "کلمه")}</th><th>${tx("Clicks (Prior → Current)", "کلیک (قبل ← اخیر)")}</th><th>${tx("Impr.", "نمایش")}</th><th>${tx("Pos.", "جایگاه")}</th><th>${tx("Share", "سهم")}</th></tr></thead>
                 <tbody>
                   ${(diffObj.growth || []).slice(0, 50)
                     .map(
                       (r) => `
                     <tr>
                       <td><button type="button" class="gsc-link-btn" data-explore-type='${isPage ? "url" : "query"}' data-explore-val="${esc(r.key)}">${isPage ? `<bdi dir="ltr">${esc(r.short_key)}</bdi>` : esc(r.short_key)}</button></td>
-                      <td class="gsc-num">${faNum(r.clicks_prior)} ← <strong>${faNum(r.clicks_current)}</strong> <span class="gsc-delta-pos">(+${faNum(r.clicks_delta)})</span></td>
-                      <td class="gsc-num">${faNum(r.impressions_prior)} ← ${faNum(r.impressions_current)}</td>
-                      <td class="gsc-num">${faDec(r.position_prior, 1)} ← ${faDec(r.position_current, 1)}</td>
-                      <td class="gsc-num">${faDec(r.share_of_change_pct, 0)}٪</td>
+                      <td class="gsc-num">${faNum(r.clicks_prior)} ${arrowSym} <strong>${faNum(r.clicks_current)}</strong> <span class="gsc-delta-pos">(+${faNum(r.clicks_delta)})</span></td>
+                      <td class="gsc-num">${faNum(r.impressions_prior)} ${arrowSym} ${faNum(r.impressions_current)}</td>
+                      <td class="gsc-num">${faDec(r.position_prior, 1)} ${arrowSym} ${faDec(r.position_current, 1)}</td>
+                      <td class="gsc-num">${faDec(r.share_of_change_pct, 0)}${pctSym}</td>
                     </tr>
                   `
                     )
-                    .join("") || `<tr><td colspan="5" style="text-align:center;">موردی نیست.</td></tr>`}
+                    .join("") || `<tr><td colspan="5" style="text-align:center;">${tx("No items found.", "موردی نیست.")}</td></tr>`}
                 </tbody>
               </table>
             </div>
-            <div class="gsc-guide-note"><strong>یعنی چه؟</strong> این موارد کلیک بیشتری گرفته‌اند. <strong>چه کنم؟</strong> الگوی عنوان، محتوا و لینک داخلی آن‌ها را به صفحات مشابه منتقل کنید.</div>
+            <div class="gsc-guide-note">${tx("<strong>What it means:</strong> These items gained clicks. <strong>Next step:</strong> Replicate their title structure, depth, and internal links on similar pages.", "<strong>یعنی چه؟</strong> این موارد کلیک بیشتری گرفته‌اند. <strong>چه کنم؟</strong> الگوی عنوان، محتوا و لینک داخلی آن‌ها را به صفحات مشابه منتقل کنید.")}</div>
           </div>
 
           <div class="panel">
             <div class="panel-header">
-              <h3>بیشترین افت (${faNum(filteredDrops.length)})</h3>
+              <h3>${tx("Top Drops ({count})", "بیشترین افت ({count})", { count: faNum(filteredDrops.length) })}</h3>
               <div class="gsc-cause-pills">
-                <button type="button" class="pill-filter ${GscState.changesDropFilter === "ALL" ? "active" : ""}" data-drop-filter="ALL">همه</button>
-                <button type="button" class="pill-filter ${GscState.changesDropFilter === "LOW_IMPRESSIONS" ? "active" : ""}" data-drop-filter="LOW_IMPRESSIONS">کاهش نمایش (${faNum(causes.LOW_IMPRESSIONS)})</button>
-                <button type="button" class="pill-filter ${GscState.changesDropFilter === "LOW_CTR" ? "active" : ""}" data-drop-filter="LOW_CTR">افت CTR (${faNum(causes.LOW_CTR)})</button>
-                <button type="button" class="pill-filter ${GscState.changesDropFilter === "POSITION_DROP" ? "active" : ""}" data-drop-filter="POSITION_DROP">افت جایگاه (${faNum(causes.POSITION_DROP)})</button>
+                <button type="button" class="pill-filter ${GscState.changesDropFilter === "ALL" ? "active" : ""}" data-drop-filter="ALL">${tx("All", "همه")}</button>
+                <button type="button" class="pill-filter ${GscState.changesDropFilter === "LOW_IMPRESSIONS" ? "active" : ""}" data-drop-filter="LOW_IMPRESSIONS">${tx("Impression Drop", "کاهش نمایش")} (${faNum(causes.LOW_IMPRESSIONS)})</button>
+                <button type="button" class="pill-filter ${GscState.changesDropFilter === "LOW_CTR" ? "active" : ""}" data-drop-filter="LOW_CTR">${tx("CTR Drop", "افت CTR")} (${faNum(causes.LOW_CTR)})</button>
+                <button type="button" class="pill-filter ${GscState.changesDropFilter === "POSITION_DROP" ? "active" : ""}" data-drop-filter="POSITION_DROP">${tx("Position Drop", "افت جایگاه")} (${faNum(causes.POSITION_DROP)})</button>
               </div>
             </div>
             <div class="table-responsive">
               <table class="data-table">
-                <thead><tr><th>${isPage ? "صفحه" : "کلمه"}</th><th>علت احتمالی</th><th>کلیک (قبل ← اخیر)</th><th>جایگاه</th></tr></thead>
+                <thead><tr><th>${isPage ? tx("Page", "صفحه") : tx("Query", "کلمه")}</th><th>${tx("Likely Cause", "علت احتمالی")}</th><th>${tx("Clicks (Prior → Current)", "کلیک (قبل ← اخیر)")}</th><th>${tx("Pos.", "جایگاه")}</th></tr></thead>
                 <tbody>
                   ${filteredDrops.slice(0, 50)
                     .map(
@@ -1286,16 +1405,16 @@
                     <tr>
                       <td><button type="button" class="gsc-link-btn" data-explore-type='${isPage ? "url" : "query"}' data-explore-val="${esc(r.key)}">${isPage ? `<bdi dir="ltr">${esc(r.short_key)}</bdi>` : esc(r.short_key)}</button></td>
                       <td><span class="gsc-cause-tag">${dropCauseFa(r.drop_cause)}</span></td>
-                      <td class="gsc-num">${faNum(r.clicks_prior)} ← <strong>${faNum(r.clicks_current)}</strong> <span class="gsc-delta-neg">(${faNum(r.clicks_delta)})</span></td>
-                      <td class="gsc-num">${faDec(r.position_prior, 1)} ← ${faDec(r.position_current, 1)}</td>
+                      <td class="gsc-num">${faNum(r.clicks_prior)} ${arrowSym} <strong>${faNum(r.clicks_current)}</strong> <span class="gsc-delta-neg">(${faNum(r.clicks_delta)})</span></td>
+                      <td class="gsc-num">${faDec(r.position_prior, 1)} ${arrowSym} ${faDec(r.position_current, 1)}</td>
                     </tr>
                   `
                     )
-                    .join("") || `<tr><td colspan="4" style="text-align:center;">افت معناداری با این فیلتر یافت نشد.</td></tr>`}
+                    .join("") || `<tr><td colspan="4" style="text-align:center;">${tx("No significant drops match this filter.", "افت معناداری با این فیلتر یافت نشد.")}</td></tr>`}
                 </tbody>
               </table>
             </div>
-            <div class="gsc-guide-note"><strong>یعنی چه؟</strong> اگر جایگاه ثابت است و نمایش کم شده، احتمالاً تغییر فصلی است؛ اگر جایگاه یا CTR افت کرده، تایتل و محتوا را به‌روزرسانی کنید.</div>
+            <div class="gsc-guide-note">${tx("<strong>What it means:</strong> Stable position with fewer impressions points to seasonality; falling position or CTR calls for title/content updates.", "<strong>یعنی چه؟</strong> اگر جایگاه ثابت است و نمایش کم شده، احتمالاً تغییر فصلی است؛ اگر جایگاه یا CTR افت کرده، تایتل و محتوا را به‌روزرسانی کنید.")}</div>
           </div>
         </div>
       `;
@@ -1304,10 +1423,10 @@
     const renderFlowSection = (diffObj, isPage) => `
       <div class="gsc-two-col-grid">
         <div class="panel">
-          <div class="panel-header"><h3>${isPage ? "صفحه‌های جدید دیده‌شده" : "کلمه‌های جدید"} (${faNum(diffObj.new_count)})</h3></div>
+          <div class="panel-header"><h3>${isPage ? tx("New Pages Discovered", "صفحه‌های جدید دیده‌شده") : tx("New Queries", "کلمه‌های جدید")} (${faNum(diffObj.new_count)})</h3></div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>${isPage ? "صفحه" : "کلمه"}</th><th>کلیک</th><th>نمایش</th><th>جایگاه</th></tr></thead>
+              <thead><tr><th>${isPage ? tx("Page", "صفحه") : tx("Query", "کلمه")}</th><th>${tx("Clicks", "کلیک")}</th><th>${tx("Impr.", "نمایش")}</th><th>${tx("Pos.", "جایگاه")}</th></tr></thead>
               <tbody>
                 ${(diffObj.new || []).slice(0, 50)
                   .map(
@@ -1320,17 +1439,17 @@
                   </tr>
                 `
                   )
-                  .join("") || `<tr><td colspan="4" style="text-align:center;">مورد جدیدی در این بازه ثبت نشد.</td></tr>`}
+                  .join("") || `<tr><td colspan="4" style="text-align:center;">${tx("No new entries recorded in this period.", "مورد جدیدی در این بازه ثبت نشد.")}</td></tr>`}
               </tbody>
             </table>
           </div>
         </div>
 
         <div class="panel">
-          <div class="panel-header"><h3>${isPage ? "صفحه‌های گمشده (بدون نمایش)" : "کلمه‌های ازدست‌رفته"} (${faNum(diffObj.lost_count)})</h3></div>
+          <div class="panel-header"><h3>${isPage ? tx("Lost Pages (Zero Impressions)", "صفحه‌های گمشده (بدون نمایش)") : tx("Lost Queries", "کلمه‌های ازدست‌رفته")} (${faNum(diffObj.lost_count)})</h3></div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>${isPage ? "صفحه" : "کلمه"}</th><th>کلیک دوره‌ی قبل</th><th>نمایش قبل</th><th>جایگاه قبل</th></tr></thead>
+              <thead><tr><th>${isPage ? tx("Page", "صفحه") : tx("Query", "کلمه")}</th><th>${tx("Prior Clicks", "کلیک دوره‌ی قبل")}</th><th>${tx("Prior Impr.", "نمایش قبل")}</th><th>${tx("Prior Pos.", "جایگاه قبل")}</th></tr></thead>
               <tbody>
                 ${(diffObj.lost || []).slice(0, 50)
                   .map(
@@ -1343,7 +1462,7 @@
                   </tr>
                 `
                   )
-                  .join("") || `<tr><td colspan="4" style="text-align:center;">مورد گمشده‌ای پیدا نشد.</td></tr>`}
+                  .join("") || `<tr><td colspan="4" style="text-align:center;">${tx("No lost entries found.", "مورد گمشده‌ای پیدا نشد.")}</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -1357,34 +1476,36 @@
     else if (GscState.changesTab === "queries_diff") subBodyHtml = renderDiffSection(qr, false);
     else if (GscState.changesTab === "queries_flow") subBodyHtml = renderFlowSection(qr, false);
     else {
+      const pctSym = tx("%", "٪");
+      const arrowSym = tx("→", "←");
       subBodyHtml = `
         ${renderDiffSection(pg, true)}
         <div class="gsc-two-col-grid">
           <div class="panel">
             <div class="panel-header">
               <div>
-                <h3>ناهنجاری‌های آماری روزانه (Weekday Z-Score)</h3>
-                <span class="gsc-sub-caption">مقایسه هر روز با میانگین همان روز هفته برای حذف خطای نوسان آخر هفته</span>
+                <h3>${tx("Daily Statistical Anomalies (Weekday Z-Score)", "ناهنجاری‌های آماری روزانه (Weekday Z-Score)")}</h3>
+                <span class="gsc-sub-caption">${tx("Compares each day against its same-weekday average to remove weekend seasonality noise", "مقایسه هر روز با میانگین همان روز هفته برای حذف خطای نوسان آخر هفته")}</span>
               </div>
               <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
             </div>
             <div class="table-responsive">
               <table class="data-table">
-                <thead><tr><th>تاریخ</th><th>نوع</th><th>کلیک روز</th><th>میانگین همان روز هفته</th><th>Z-Score</th></tr></thead>
+                <thead><tr><th>${tx("Date", "تاریخ")}</th><th>${tx("Type", "نوع")}</th><th>${tx("Day Clicks", "کلیک روز")}</th><th>${tx("Weekday Mean", "میانگین همان روز هفته")}</th><th>Z-Score</th></tr></thead>
                 <tbody>
                   ${anomalies
                     .map(
                       (a) => `
                     <tr>
-                      <td>${esc(a.jalali_date || a.date)}</td>
-                      <td><span class="badge-status ${a.anomaly_type === "SPIKE" ? "active" : "failed"}">${a.anomaly_type === "SPIKE" ? "جهش غیرعادی" : "افت معنادار"}</span></td>
+                      <td>${esc(fmtDateLabel(a.date, a.jalali_date))}</td>
+                      <td><span class="badge-status ${a.anomaly_type === "SPIKE" ? "active" : "failed"}">${a.anomaly_type === "SPIKE" ? tx("Unusual Spike", "جهش غیرعادی") : tx("Significant Drop", "افت معنادار")}</span></td>
                       <td class="gsc-num">${faNum(a.clicks)}</td>
                       <td class="gsc-num">${faDec(a.weekday_mean, 1)}</td>
                       <td class="gsc-num" dir="ltr">${a.z_score > 0 ? "+" : ""}${a.z_score}</td>
                     </tr>
                   `
                     )
-                    .join("") || `<tr><td colspan="5" style="text-align:center;">ناهنجاری آماری خارج از الگوی عادی هفته مشاهده نشد.</td></tr>`}
+                    .join("") || `<tr><td colspan="5" style="text-align:center;">${tx("No statistical anomalies outside normal weekly patterns.", "ناهنجاری آماری خارج از الگوی عادی هفته مشاهده نشد.")}</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -1393,27 +1514,27 @@
           <div class="panel">
             <div class="panel-header">
               <div>
-                <h3>فرسایش محتوا (Content Decay)</h3>
-                <span class="gsc-sub-caption">صفحاتی که هم‌زمان بالای ۲۰٪ افت کلیک و افت جایگاه داشته‌اند</span>
+                <h3>${tx("Content Decay", "فرسایش محتوا (Content Decay)")}</h3>
+                <span class="gsc-sub-caption">${tx("Pages experiencing both >20% click drop and position loss", "صفحاتی که هم‌زمان بالای ۲۰٪ افت کلیک و افت جایگاه داشته‌اند")}</span>
               </div>
               <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
             </div>
             <div class="table-responsive">
               <table class="data-table">
-                <thead><tr><th>صفحه</th><th>افت کلیک</th><th>جایگاه (قبل ← اخیر)</th><th>شدت</th></tr></thead>
+                <thead><tr><th>${tx("Page", "صفحه")}</th><th>${tx("Click Loss", "افت کلیک")}</th><th>${tx("Pos. (Prior → Current)", "جایگاه (قبل ← اخیر)")}</th><th>${tx("Severity", "شدت")}</th></tr></thead>
                 <tbody>
                   ${decay
                     .map(
                       (c) => `
                     <tr>
                       <td><button type="button" class="gsc-link-btn" data-explore-type='url' data-explore-val="${esc(c.url)}"><bdi dir="ltr">${esc(c.short_url)}</bdi></button></td>
-                      <td class="gsc-num gsc-delta-neg">${faNum(c.click_loss)} (${faDec(c.drop_percentage, 0)}٪−)</td>
-                      <td class="gsc-num">${faDec(c.prior_position, 1)} ← ${faDec(c.current_position, 1)}</td>
+                      <td class="gsc-num gsc-delta-neg">${faNum(c.click_loss)} (-${faDec(c.drop_percentage, 0)}${pctSym})</td>
+                      <td class="gsc-num">${faDec(c.prior_position, 1)} ${arrowSym} ${faDec(c.current_position, 1)}</td>
                       <td>${priorityBadgeFa(c.decay_severity === "CRITICAL" ? "HIGH" : "MEDIUM")}</td>
                     </tr>
                   `
                     )
-                    .join("") || `<tr><td colspan="4" style="text-align:center;">صفحه‌ای با الگوی فرسایش هم‌زمان رتبه و کلیک شناسایی نشد.</td></tr>`}
+                    .join("") || `<tr><td colspan="4" style="text-align:center;">${tx("No pages detected with simultaneous rank and click decay.", "صفحه‌ای با الگوی فرسایش هم‌زمان رتبه و کلیک شناسایی نشد.")}</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -1455,9 +1576,10 @@
     const t = getTenant();
     const category = item.type === "LOW_CTR" || item.type === "STRIKING_DISTANCE" ? "ON_PAGE_SEO" : "TECHNICAL_SEO";
     const prio = item.priority === "HIGH" ? "HIGH" : item.priority === "MEDIUM" ? "MEDIUM" : "LOW";
+    const prefix = tx("[GSC]", "[سرچ کنسول]");
     const title = item.query
-      ? `[سرچ کنسول] ${item.type_label}: «${item.query}»`
-      : `[سرچ کنسول] ${item.type_label}: ${item.short_page || "بهبود صفحه"}`;
+      ? `${prefix} ${item.type_label}: "${item.query}"`
+      : `${prefix} ${item.type_label}: ${item.short_page || tx("Page improvement", "بهبود صفحه")}`;
 
     try {
       const res = await fetch(`/api/v1/projects/${encodeURIComponent(t)}/tasks`, {
@@ -1479,13 +1601,13 @@
         }),
       });
       if (res.ok) {
-        toast("تسک سئو با موفقیت در میز کار ثبت شد.");
+        toast(tx("SEO task added to workboard.", "تسک سئو با موفقیت در میز کار ثبت شد."));
       } else {
         const err = await res.json().catch(() => ({}));
-        toast(err.detail || "خطا در ثبت تسک.", "error");
+        toast(err.detail || tx("Failed to create task.", "خطا در ثبت تسک."), "error");
       }
     } catch {
-      toast("خطای شبکه هنگام ثبت تسک.", "error");
+      toast(tx("Network error while creating task.", "خطای شبکه هنگام ثبت تسک."), "error");
     }
   }
 
@@ -1501,13 +1623,14 @@
 
     const ins = data.insights || {};
     const c = ins.counts || {};
+    const pctSym = tx("%", "٪");
     const filterTabs = [
-      { id: "all", label: `همه‌ی کارها (${faNum(c.all)})` },
-      { id: "striking_distance", label: `نزدیک به صفحه اول (${faNum(c.striking_distance)})` },
-      { id: "low_ctr", label: `نرخ کلیک پایین (${faNum(c.low_ctr)})` },
-      { id: "cannibalization", label: `رقابت صفحه‌ها با HHI (${faNum(c.cannibalization)})` },
-      { id: "click_drops", label: `افت کلیک (${faNum(c.click_drops)})` },
-      { id: "burned_queries", label: `کلمات سوخته (${faNum(c.burned_queries)})` },
+      { id: "all", label: `${tx("All Opportunities", "همه‌ی کارها")} (${faNum(c.all)})` },
+      { id: "striking_distance", label: `${tx("Striking Distance", "نزدیک به صفحه اول")} (${faNum(c.striking_distance)})` },
+      { id: "low_ctr", label: `${tx("Low CTR", "نرخ کلیک پایین")} (${faNum(c.low_ctr)})` },
+      { id: "cannibalization", label: `${tx("HHI Cannibalization", "رقابت صفحه‌ها با HHI")} (${faNum(c.cannibalization)})` },
+      { id: "click_drops", label: `${tx("Click Drops", "افت کلیک")} (${faNum(c.click_drops)})` },
+      { id: "burned_queries", label: `${tx("Burned Queries", "کلمات سوخته")} (${faNum(c.burned_queries)})` },
     ];
 
     const list =
@@ -1517,9 +1640,9 @@
 
     container.innerHTML = `
       <div class="gsc-kpi-grid three">
-        <div class="gsc-kpi-card"><div class="gsc-kpi-label">کل کارهای پیشنهادی</div><div class="gsc-kpi-value">${faNum(ins.total_count)}</div><div class="gsc-kpi-period">اولویت بالا: ${faNum(ins.high_priority_count)} مورد</div></div>
-        <div class="gsc-kpi-card"><div class="gsc-kpi-head"><span class="gsc-kpi-label">تخمین کلیک قابل‌کسب در ماه</span><span class="provenance-tag hypothesis">MODEL_HYPOTHESIS</span></div><div class="gsc-kpi-value">≈ +${faNum(ins.estimated_monthly_gain)}</div><div class="gsc-kpi-period">تخمین بر اساس منحنی استاندارد CTR (تضمین نیست)</div></div>
-        <div class="gsc-kpi-card"><div class="gsc-kpi-label">تضاد صفحه‌ها (Cannibalization)</div><div class="gsc-kpi-value">${faNum(c.cannibalization)}</div><div class="gsc-kpi-period">سنجش‌شده با شاخص تمرکز ریاضی HHI</div></div>
+        <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Total Recommendations", "کل کارهای پیشنهادی")}</div><div class="gsc-kpi-value">${faNum(ins.total_count)}</div><div class="gsc-kpi-period">${tx("High priority: {count}", "اولویت بالا: {count} مورد", { count: faNum(ins.high_priority_count) })}</div></div>
+        <div class="gsc-kpi-card"><div class="gsc-kpi-head"><span class="gsc-kpi-label">${tx("Est. Monthly Click Potential", "تخمین کلیک قابل‌کسب در ماه")}</span><span class="provenance-tag hypothesis">MODEL_HYPOTHESIS</span></div><div class="gsc-kpi-value">≈ +${faNum(ins.estimated_monthly_gain)}</div><div class="gsc-kpi-period">${tx("Estimated from standard CTR curve (not guaranteed)", "تخمین بر اساس منحنی استاندارد CTR (تضمین نیست)")}</div></div>
+        <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Cannibalization Conflicts", "تضاد صفحه‌ها (Cannibalization)")}</div><div class="gsc-kpi-value">${faNum(c.cannibalization)}</div><div class="gsc-kpi-period">${tx("Measured via HHI concentration index", "سنجش‌شده با شاخص تمرکز ریاضی HHI")}</div></div>
       </div>
 
       <div class="subtab-bar">
@@ -1535,11 +1658,11 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>اولویت</th>
-                <th>اقدام و شرح فرصت</th>
-                <th>نوع</th>
-                <th>تأثیر تخمینی / HHI</th>
-                <th>عملیات</th>
+                <th>${tx("Priority", "اولویت")}</th>
+                <th>${tx("Action & Opportunity", "اقدام و شرح فرصت")}</th>
+                <th>${tx("Type", "نوع")}</th>
+                <th>${tx("Est. Impact / HHI", "تأثیر تخمینی / HHI")}</th>
+                <th>${tx("Actions", "عملیات")}</th>
               </tr>
             </thead>
             <tbody id="gscInsightsBody">
@@ -1558,7 +1681,7 @@
                             ${it.pages
                               .slice(0, 3)
                               .map(
-                                (pg) => `<span class="gsc-cannibal-chip"><bdi dir="ltr">${esc(pg.short_page)}</bdi> — سهم ${faDec(pg.impression_share, 0)}٪ (رتبه ${faDec(pg.position, 1)})</span>`
+                                (pg) => `<span class="gsc-cannibal-chip"><bdi dir="ltr">${esc(pg.short_page)}</bdi> — ${tx("share {share}% (pos {pos})", "سهم {share}٪ (رتبه {pos})", { share: faDec(pg.impression_share, 0), pos: faDec(pg.position, 1) })}</span>`
                               )
                               .join("")}
                           </div>`
@@ -1571,23 +1694,23 @@
                   <td class="gsc-num">
                     ${
                       it.type === "CANNIBALIZATION"
-                        ? `<span title="شاخص هرفیندال-هیرشمن؛ عدد پایین‌تر یعنی رقابت شدیدتر">HHI: ${faNum(Math.round(it.hhi_index || 0))}</span>`
+                        ? `<span title="${esc(tx("Herfindahl-Hirschman Index; lower means stronger cannibalization", "شاخص هرفیندال-هیرشمن؛ عدد پایین‌تر یعنی رقابت شدیدتر"))}">HHI: ${faNum(Math.round(it.hhi_index || 0))}</span>`
                         : it.estimated_monthly_gain
-                        ? `≈ +${faNum(it.estimated_monthly_gain)} کلیک`
+                        ? `≈ +${faNum(it.estimated_monthly_gain)} ${tx("clicks", "کلیک")}`
                         : "—"
                     }
                   </td>
                   <td>
                     <div class="gsc-row-actions">
-                      <button type="button" class="btn btn-primary btn-xs gsc-btn-create-task" data-idx="${idx}">+ ثبت تسک</button>
-                      <button type="button" class="btn btn-secondary btn-xs" data-explore-type='${it.query ? "query" : "url"}' data-explore-val="${esc(it.query || it.page)}">کاوشگر</button>
+                      <button type="button" class="btn btn-primary btn-xs gsc-btn-create-task" data-idx="${idx}">${tx("+ Add Task", "+ ثبت تسک")}</button>
+                      <button type="button" class="btn btn-secondary btn-xs" data-explore-type='${it.query ? "query" : "url"}' data-explore-val="${esc(it.query || it.page)}">${tx("Explorer", "کاوشگر")}</button>
                     </div>
                   </td>
                 </tr>
               `
                       )
                       .join("")
-                  : `<tr><td colspan="5" style="text-align:center; padding:24px;">در این دسته‌بندی موردی یافت نشد.</td></tr>`
+                  : `<tr><td colspan="5" style="text-align:center; padding:24px;">${tx("No opportunities found in this category.", "در این دسته‌بندی موردی یافت نشد.")}</td></tr>`
               }
             </tbody>
           </table>
@@ -1615,7 +1738,7 @@
   // =========================================================================
 
   async function runSingleInspection(t, urlStr, container) {
-    toast("در حال استعلام زنده از Google URL Inspection API...");
+    toast(tx("Running live URL Inspection API check...", "در حال استعلام زنده از Google URL Inspection API..."));
     try {
       const res = await fetch(`/api/v1/projects/${encodeURIComponent(t)}/gsc/index-health/inspect`, {
         method: "POST",
@@ -1624,13 +1747,13 @@
       });
       const data = await res.json();
       if (data.status === "SUCCESS") {
-        toast(`وضعیت صفحه بررسی شد: ${data.coverage_state || data.indexing_state}`);
+        toast(tx("Page status checked: {status}", "وضعیت صفحه بررسی شد: {status}", { status: data.coverage_state || data.indexing_state }));
         loadGscIndexHealth(t, container);
       } else {
-        toast(data.error || "خطا در استعلام وضعیت ایندکس.", "error");
+        toast(data.error || tx("Index inspection failed.", "خطا در استعلام وضعیت ایندکس."), "error");
       }
     } catch {
-      toast("خطای ارتباط در استعلام URL.", "error");
+      toast(tx("Connection error during URL inspection.", "خطای ارتباط در استعلام URL."), "error");
     }
   }
 
@@ -1652,30 +1775,30 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h3>استعلام زنده وضعیت ایندکس صفحه (URL Inspection API)</h3>
-            <span class="gsc-sub-caption">بررسی مستقیم وضعیت ایندکس، کانونیکال گوگل و آخرین زمان خزش در گوگل</span>
+            <h3>${tx("Live URL Index Inspection (URL Inspection API)", "استعلام زنده وضعیت ایندکس صفحه (URL Inspection API)")}</h3>
+            <span class="gsc-sub-caption">${tx("Check live index status, Google-selected canonical, and last crawl time", "بررسی مستقیم وضعیت ایندکس، کانونیکال گوگل و آخرین زمان خزش در گوگل")}</span>
           </div>
           <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
         </div>
         <form id="gscInspectForm" class="gsc-inline-form">
           <input type="text" id="gscInspectInput" class="search-input" dir="ltr" placeholder="https://example.com/page-path/ or /page-path/">
-          <button type="submit" class="btn btn-primary btn-sm">استعلام زنده ایندکس</button>
+          <button type="submit" class="btn btn-primary btn-sm">${tx("Inspect Live Index", "استعلام زنده ایندکس")}</button>
         </form>
       </div>
 
       <div class="gsc-kpi-grid">
-        <div class="gsc-kpi-card"><div class="gsc-kpi-label">سایت‌مپ‌های ثبت‌شده</div><div class="gsc-kpi-value">${faNum(s.sitemaps_count)}</div></div>
-        <div class="gsc-kpi-card"><div class="gsc-kpi-label">صفحات استعلام‌شده</div><div class="gsc-kpi-value">${faNum(s.inspected_count)}</div></div>
-        <div class="gsc-kpi-card"><div class="gsc-kpi-label">ایندکس‌شده (تایید شده)</div><div class="gsc-kpi-value up">${faNum(s.indexed_count)}</div></div>
-        <div class="gsc-kpi-card"><div class="gsc-kpi-label">دارای خطا / عدم ایندکس</div><div class="gsc-kpi-value down">${faNum(s.not_indexed_count)}</div></div>
+        <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Submitted Sitemaps", "سایت‌مپ‌های ثبت‌شده")}</div><div class="gsc-kpi-value">${faNum(s.sitemaps_count)}</div></div>
+        <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Inspected URLs", "صفحات استعلام‌شده")}</div><div class="gsc-kpi-value">${faNum(s.inspected_count)}</div></div>
+        <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Indexed (Confirmed)", "ایندکس‌شده (تایید شده)")}</div><div class="gsc-kpi-value up">${faNum(s.indexed_count)}</div></div>
+        <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Errors / Not Indexed", "دارای خطا / عدم ایندکس")}</div><div class="gsc-kpi-value down">${faNum(s.not_indexed_count)}</div></div>
       </div>
 
       <div class="gsc-two-col-grid">
         <div class="panel">
-          <div class="panel-header"><h3>سایت‌مپ‌های سرچ کنسول</h3></div>
+          <div class="panel-header"><h3>${tx("Search Console Sitemaps", "سایت‌مپ‌های سرچ کنسول")}</h3></div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>مسیر سایت‌مپ</th><th>خطا</th><th>هشدار</th><th>آخرین دریافت</th></tr></thead>
+              <thead><tr><th>${tx("Sitemap Path", "مسیر سایت‌مپ")}</th><th>${tx("Errors", "خطا")}</th><th>${tx("Warnings", "هشدار")}</th><th>${tx("Last Downloaded", "آخرین دریافت")}</th></tr></thead>
               <tbody>
                 ${sitemaps
                   .map(
@@ -1688,17 +1811,17 @@
                   </tr>
                 `
                   )
-                  .join("") || `<tr><td colspan="4" style="text-align:center;">سایت‌مپی در سرچ کنسول ثبت نشده است.</td></tr>`}
+                  .join("") || `<tr><td colspan="4" style="text-align:center;">${tx("No sitemaps registered in Search Console.", "سایت‌مپی در سرچ کنسول ثبت نشده است.")}</td></tr>`}
               </tbody>
             </table>
           </div>
         </div>
 
         <div class="panel">
-          <div class="panel-header"><h3>صفحات بررسی‌شده اخیر (${faNum(inspections.length)})</h3></div>
+          <div class="panel-header"><h3>${tx("Recently Inspected URLs", "صفحات بررسی‌شده اخیر")} (${faNum(inspections.length)})</h3></div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>صفحه</th><th>وضعیت پوشش</th><th>کانونیکال</th><th>آخرین خزش</th></tr></thead>
+              <thead><tr><th>${tx("Page", "صفحه")}</th><th>${tx("Coverage Status", "وضعیت پوشش")}</th><th>${tx("Canonical", "کانونیکال")}</th><th>${tx("Last Crawl", "آخرین خزش")}</th></tr></thead>
               <tbody>
                 ${inspections
                   .map(
@@ -1711,7 +1834,7 @@
                   </tr>
                 `
                   )
-                  .join("") || `<tr><td colspan="4" style="text-align:center;">هنوز صفحه‌ای استعلام نشده است. از فرم بالا یا جدول زیر شروع کنید.</td></tr>`}
+                  .join("") || `<tr><td colspan="4" style="text-align:center;">${tx("No URLs inspected yet. Start with the form above or the table below.", "هنوز صفحه‌ای استعلام نشده است. از فرم بالا یا جدول زیر شروع کنید.")}</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -1719,10 +1842,10 @@
       </div>
 
       <div class="panel">
-        <div class="panel-header"><h3>صفحات هدف معماری برای پایش ایندکس (${faNum(candidates.length)})</h3></div>
+        <div class="panel-header"><h3>${tx("Architecture Target URLs to Monitor", "صفحات هدف معماری برای پایش ایندکس")} (${faNum(candidates.length)})</h3></div>
         <div class="table-responsive">
           <table class="data-table">
-            <thead><tr><th>صفحه</th><th>کلمه کلیدی اصلی</th><th>نمایش</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+            <thead><tr><th>${tx("Page", "صفحه")}</th><th>${tx("Primary Keyword", "کلمه کلیدی اصلی")}</th><th>${tx("Impr.", "نمایش")}</th><th>${tx("Status", "وضعیت")}</th><th>${tx("Action", "عملیات")}</th></tr></thead>
             <tbody>
               ${candidates.slice(0, 40)
                 .map(
@@ -1732,11 +1855,11 @@
                   <td>${esc(c.primary_keyword)}</td>
                   <td class="gsc-num">${faNum(c.gsc_impressions)}</td>
                   <td><span class="badge-status ${c.inspected ? "active" : "pending"}">${esc(c.coverage_state)}</span></td>
-                  <td><button type="button" class="btn btn-secondary btn-xs gsc-btn-inspect-url" data-url="${esc(c.url)}">استعلام زنده</button></td>
+                  <td><button type="button" class="btn btn-secondary btn-xs gsc-btn-inspect-url" data-url="${esc(c.url)}">${tx("Live Check", "استعلام زنده")}</button></td>
                 </tr>
               `
                 )
-                .join("") || `<tr><td colspan="5" style="text-align:center;">صفحه‌ای در صف پایش نیست.</td></tr>`}
+                .join("") || `<tr><td colspan="5" style="text-align:center;">${tx("No pages queued for monitoring.", "صفحه‌ای در صف پایش نیست.")}</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1779,27 +1902,31 @@
     const insp = data.inspection || null;
     const related = data.related_items || [];
     const sug = data.suggestions || {};
+    const pctSym = tx("%", "٪");
+    const placeholderText = GscState.explorerType === "query"
+      ? tx("Enter a search query (e.g., technical seo audit)...", "عبارت جست‌وجو را بنویسید (مثلاً: ممیزی سئو فنی)...")
+      : tx("Enter a page URL or path prefix (e.g., /services/seo-audit/)...", "آدرس صفحه یا بخشی از URL را بنویسید (مثلاً: /services/seo-audit/)...");
 
     container.innerHTML = `
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h3>کاوشگر دقیق کلمه، صفحه و پوشه</h3>
-            <span class="gsc-sub-caption">بررسی جزئیات یک عبارت یا آدرس خاص همراه با روند روزانه و رقابت صفحه‌ها (HHI)</span>
+            <h3>${tx("Query, Page & Folder Explorer", "کاوشگر دقیق کلمه، صفحه و پوشه")}</h3>
+            <span class="gsc-sub-caption">${tx("Inspect a specific query or URL with daily trends and page competition (HHI)", "بررسی جزئیات یک عبارت یا آدرس خاص همراه با روند روزانه و رقابت صفحه‌ها (HHI)")}</span>
           </div>
           <div class="subtab-bar" style="margin-bottom:0;">
-            <button type="button" class="subtab-btn ${GscState.explorerType === "query" ? "active" : ""}" id="gscExpTypeQuery">کلمه کلیدی</button>
-            <button type="button" class="subtab-btn ${GscState.explorerType === "url" ? "active" : ""}" id="gscExpTypeUrl">آدرس صفحه / پوشه</button>
+            <button type="button" class="subtab-btn ${GscState.explorerType === "query" ? "active" : ""}" id="gscExpTypeQuery">${tx("Keyword / Query", "کلمه کلیدی")}</button>
+            <button type="button" class="subtab-btn ${GscState.explorerType === "url" ? "active" : ""}" id="gscExpTypeUrl">${tx("Page URL / Prefix", "آدرس صفحه / پوشه")}</button>
           </div>
         </div>
         <form id="gscExpForm" class="gsc-inline-form">
-          <input type="text" id="gscExpInput" class="search-input" dir="auto" value="${esc(qStr)}" placeholder="${GscState.explorerType === "query" ? "عبارت جست‌وجو را بنویسید (مثلاً: تعمیر بخور سرد)..." : "آدرس صفحه یا بخشی از URL را بنویسید (مثلاً: /تعمیر-بخور-سرد-و-گرم/)..."}">
-          <button type="submit" class="btn btn-primary btn-sm">تحلیل در کاوشگر</button>
+          <input type="text" id="gscExpInput" class="search-input" dir="auto" value="${esc(qStr)}" placeholder="${esc(placeholderText)}">
+          <button type="submit" class="btn btn-primary btn-sm">${tx("Analyze", "تحلیل در کاوشگر")}</button>
         </form>
         ${
           !qStr && (sug.queries?.length || sug.pages?.length)
             ? `<div class="gsc-sug-chips">
-                <span>پیشنهادهای سریع:</span>
+                <span>${tx("Quick suggestions:", "پیشنهادهای سریع:")}</span>
                 ${(GscState.explorerType === "query" ? sug.queries : sug.pages || [])
                   .slice(0, 8)
                   .map(
@@ -1815,16 +1942,16 @@
         qStr
           ? `
         <div class="gsc-kpi-grid">
-          <div class="gsc-kpi-card"><div class="gsc-kpi-label">کلیک در بازه</div><div class="gsc-kpi-value">${faNum(sum.clicks)}</div></div>
-          <div class="gsc-kpi-card"><div class="gsc-kpi-label">نمایش در بازه</div><div class="gsc-kpi-value">${faNum(sum.impressions)}</div></div>
-          <div class="gsc-kpi-card"><div class="gsc-kpi-label">نرخ کلیک (CTR)</div><div class="gsc-kpi-value">${faDec(sum.ctr_pct, 1)}٪</div></div>
-          <div class="gsc-kpi-card"><div class="gsc-kpi-label">میانگین جایگاه</div><div class="gsc-kpi-value">${faDec(sum.avg_position, 1)}</div></div>
+          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Period Clicks", "کلیک در بازه")}</div><div class="gsc-kpi-value">${faNum(sum.clicks)}</div></div>
+          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Period Impressions", "نمایش در بازه")}</div><div class="gsc-kpi-value">${faNum(sum.impressions)}</div></div>
+          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("CTR", "نرخ کلیک (CTR)")}</div><div class="gsc-kpi-value">${faDec(sum.ctr_pct, 1)}${pctSym}</div></div>
+          <div class="gsc-kpi-card"><div class="gsc-kpi-label">${tx("Avg. Position", "میانگین جایگاه")}</div><div class="gsc-kpi-value">${faDec(sum.avg_position, 1)}</div></div>
         </div>
 
         ${
           (data.daily_series || []).length
             ? `<div class="panel">
-                <div class="panel-header"><h3>روند روزانه برای «${esc(qStr)}»</h3></div>
+                <div class="panel-header"><h3>${tx("Daily Trend for “{q}”", "روند روزانه برای «{q}»", { q: esc(qStr) })}</h3></div>
                 <div id="gscExpDailyChart"></div>
               </div>`
             : ""
@@ -1835,8 +1962,8 @@
             ? `<div class="panel">
                 <div class="panel-header">
                   <div>
-                    <h3>تحلیل رقابت صفحه‌ها برای این عبارت (شاخص تمرکز HHI)</h3>
-                    <span class="gsc-sub-caption">شاخص HHI: ${faNum(Math.round(hhi.hhi_index))} از ۱۰,۰۰۰ • تعداد صفحات رتبه‌دار: ${faNum(hhi.pages_competing_count)}</span>
+                    <h3>${tx("Page Competition Analysis (HHI Concentration)", "تحلیل رقابت صفحه‌ها برای این عبارت (شاخص تمرکز HHI)")}</h3>
+                    <span class="gsc-sub-caption">${tx("HHI Index: {hhi} / 10,000 • Competing pages: {cnt}", "شاخص HHI: {hhi} از ۱۰,۰۰۰ • تعداد صفحات رتبه‌دار: {cnt}", { hhi: faNum(Math.round(hhi.hhi_index)), cnt: faNum(hhi.pages_competing_count) })}</span>
                   </div>
                   <span class="badge-status ${hhi.risk_level === "LOW_RISK_DOMINANT_PAGE" ? "active" : "failed"}">${esc(hhi.risk_level)}</span>
                 </div>
@@ -1849,20 +1976,20 @@
             ? `<div class="panel">
                 <div class="panel-header">
                   <div>
-                    <h3>وضعیت ایندکس صفحه</h3>
+                    <h3>${tx("Page Index Status", "وضعیت ایندکس صفحه")}</h3>
                     <div style="font-size:0.82rem; color:var(--text-muted);"><bdi dir="ltr">${esc(data.resolved_url)}</bdi></div>
                   </div>
-                  <button type="button" class="btn btn-secondary btn-xs" id="gscExpInspectBtn">استعلام زنده ایندکس</button>
+                  <button type="button" class="btn btn-secondary btn-xs" id="gscExpInspectBtn">${tx("Live Index Check", "استعلام زنده ایندکس")}</button>
                 </div>
                 ${
                   insp
                     ? `<div class="gsc-mini-stats-4">
-                        <div class="gsc-mini-box info"><div class="gsc-mini-val" style="font-size:0.95rem;">${esc(insp.coverage_state)}</div><div class="gsc-mini-lbl">وضعیت پوشش</div></div>
-                        <div class="gsc-mini-box"><div class="gsc-mini-val" style="font-size:0.85rem;"><bdi dir="ltr">${esc(insp.google_canonical || "-")}</bdi></div><div class="gsc-mini-lbl">کانونیکال گوگل</div></div>
-                        <div class="gsc-mini-box"><div class="gsc-mini-val" style="font-size:0.9rem;">${esc(insp.crawled_as || "-")}</div><div class="gsc-mini-lbl">نوع خزش</div></div>
-                        <div class="gsc-mini-box"><div class="gsc-mini-val" style="font-size:0.85rem;">${faSyncTime(insp.last_crawl_time)}</div><div class="gsc-mini-lbl">آخرین خزش</div></div>
+                        <div class="gsc-mini-box info"><div class="gsc-mini-val" style="font-size:0.95rem;">${esc(insp.coverage_state)}</div><div class="gsc-mini-lbl">${tx("Coverage Status", "وضعیت پوشش")}</div></div>
+                        <div class="gsc-mini-box"><div class="gsc-mini-val" style="font-size:0.85rem;"><bdi dir="ltr">${esc(insp.google_canonical || "-")}</bdi></div><div class="gsc-mini-lbl">${tx("Google Canonical", "کانونیکال گوگل")}</div></div>
+                        <div class="gsc-mini-box"><div class="gsc-mini-val" style="font-size:0.9rem;">${esc(insp.crawled_as || "-")}</div><div class="gsc-mini-lbl">${tx("Crawled As", "نوع خزش")}</div></div>
+                        <div class="gsc-mini-box"><div class="gsc-mini-val" style="font-size:0.85rem;">${faSyncTime(insp.last_crawl_time)}</div><div class="gsc-mini-lbl">${tx("Last Crawl", "آخرین خزش")}</div></div>
                       </div>`
-                    : `<div class="gsc-empty-mini">این صفحه هنوز استعلام زنده نشده است؛ برای بررسی وضعیت ایندکس دکمه بالا را بزنید.</div>`
+                    : `<div class="gsc-empty-mini">${tx("This page has not been live-inspected yet. Click the button above to inspect its index status.", "این صفحه هنوز استعلام زنده نشده است؛ برای بررسی وضعیت ایندکس دکمه بالا را بزنید.")}</div>`
                 }
               </div>`
             : ""
@@ -1870,11 +1997,11 @@
 
         <div class="panel">
           <div class="panel-header">
-            <h3>${data.target_type === "query" ? "صفحات نمایش‌داده‌شده برای این کلمه" : "عبارت‌های رتبه‌دار این صفحه"} (${faNum(related.length)})</h3>
+            <h3>${data.target_type === "query" ? tx("Pages Ranking for This Query", "صفحات نمایش‌داده‌شده برای این کلمه") : tx("Ranking Queries for This Page", "عبارت‌های رتبه‌دار این صفحه")} (${faNum(related.length)})</h3>
           </div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>${data.target_type === "query" ? "صفحه" : "عبارت"}</th><th>کلیک</th><th>نمایش</th><th>CTR</th><th>جایگاه</th></tr></thead>
+              <thead><tr><th>${data.target_type === "query" ? tx("Page", "صفحه") : tx("Query", "عبارت")}</th><th>${tx("Clicks", "کلیک")}</th><th>${tx("Impr.", "نمایش")}</th><th>CTR</th><th>${tx("Pos.", "جایگاه")}</th></tr></thead>
               <tbody>
                 ${related
                   .map(
@@ -1889,12 +2016,12 @@
                     </td>
                     <td class="gsc-num">${faNum(r.clicks)}</td>
                     <td class="gsc-num">${faNum(r.impressions)}</td>
-                    <td class="gsc-num">${faDec(r.ctr_pct, 1)}٪</td>
+                    <td class="gsc-num">${faDec(r.ctr_pct, 1)}${pctSym}</td>
                     <td class="gsc-num">${faDec(r.position, 1)}</td>
                   </tr>
                 `
                   )
-                  .join("") || `<tr><td colspan="5" style="text-align:center;">موردی یافت نشد.</td></tr>`}
+                  .join("") || `<tr><td colspan="5" style="text-align:center;">${tx("No matching records found.", "موردی یافت نشد.")}</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -1908,7 +2035,7 @@
       mountDualTrendChart(document.getElementById("gscExpDailyChart"), data.daily_series, {
         metric: "clicks",
         colorVar: "--accent-primary",
-        unitLabel: "کلیک",
+        unitLabel: tx("clicks", "کلیک"),
       });
     }
 
@@ -1929,5 +2056,15 @@
     if (expInspectBtn && data.resolved_url) {
       expInspectBtn.addEventListener("click", () => runSingleInspection(t, data.resolved_url, container));
     }
+  }
+
+  if (window.SerpTectI18n && typeof window.SerpTectI18n.onLangChange === "function") {
+    window.SerpTectI18n.onLangChange(() => {
+      if (GscState.lastHeaderData) setStatusHeader(GscState.lastHeaderData);
+      if (window.State && window.State.activeTab === "search_console") {
+        syncGscNavActiveState(true);
+        loadGscCurrentSub();
+      }
+    });
   }
 })();
