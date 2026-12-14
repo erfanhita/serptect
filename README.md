@@ -152,3 +152,32 @@ SerpTect is open source under the [Apache License 2.0](LICENSE).
 
 - **Author:** [Erfan Hita](https://github.com/erfanhita) · [erfanhita.com](https://erfanhita.com/) · [SerpTect Product Page](https://erfanhita.com/projects/serptect/)
 - **License:** [Apache License 2.0](LICENSE)
+
+---
+
+## Support Independent Development
+
+SerpTect is free, open-source software maintained independently with no ads or paid tiers. If it helps your technical SEO workflow, optional support via USDT is appreciated.
+
+<details>
+<summary><strong>View USDT (BNB Smart Chain · BEP20) details & QR code</strong></summary>
+
+<br>
+
+| Field | Value |
+| :--- | :--- |
+| **Cryptocurrency** | USDT (Tether) |
+| **Network** | BNB Smart Chain |
+| **Standard** | `BEP20` |
+
+**Wallet Address (click copy icon on the right):**
+
+```text
+0x8035a4dEbC778803934A343FF27a2C702eb70BcA
+```
+
+<img src="./docs/assets/usdt-bep20-qr.jpg" alt="QR code for USDT wallet address 0x8035a4dEbC778803934A343FF27a2C702eb70BcA on BNB Smart Chain (BEP20)" width="210" height="210" />
+
+> **Warning:** Only send USDT via BNB Smart Chain (BEP20). Sending assets through another network may result in permanent loss of funds.
+
+</details>
