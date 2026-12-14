@@ -2,14 +2,16 @@
 
 # SerpTect
 
-**Deterministic, multi-tenant Python platform for Technical SEO crawling, 21-field URL architecture, Schema/GEO auditing, and URL migration.**
+**Free, open-source Python tool for technical SEO audits, JavaScript rendering diffs, 21-field site architecture, and AI/GEO readiness — running locally on your machine with a bilingual EN/FA web dashboard.**
+
+**English** · [**فارسی (Persian)**](docs/README.fa.md)
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-234E5E.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 [![FastAPI Web UI](https://img.shields.io/badge/Web_UI-FastAPI_%28EN%2FFA%29-009688.svg)](#3-launch-the-bilingual-web-ui)
 [![Tests: 316 Passing](https://img.shields.io/badge/pytest-316_passed-1E5631.svg)](#4-run-the-verification-suite)
 
-Built on a **Script-First architecture** across `226` Python modules and `90+` FastAPI routes — replacing brittle SEO spreadsheets with reproducible crawls, fail-closed tenant SQLite isolation, and verified data provenance.
+Replace scattered spreadsheets and recurring cloud crawler fees. SerpTect crawls both raw server HTML (`Scrapy`) and real Chromium DOM (`Playwright`), maps every URL in a 21-field cannibalization-free architecture, scores JSON-LD / `llms.txt` / 27 AI bots, and isolates every website in its own local SQLite workspace across `226` Python modules and `91` FastAPI routes.
 
 If SerpTect helps your technical SEO workflow or crawler tooling, consider leaving a **Star**.
 
