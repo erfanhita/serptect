@@ -2,7 +2,7 @@
 
 # SerpTect
 
-**Free, open-source Python CLI, 94-tool MCP server, and bilingual EN/FA web dashboard for technical SEO audits, JavaScript DOM diffs, 21-field URL architecture, and AI/GEO readiness. Runs 100% locally.**
+**Free, open-source Python CLI, 94-tool MCP server, and bilingual EN/FA web dashboard for technical SEO audits, JavaScript DOM diffs, site architecture & keyword mapping, and AI/GEO readiness. Runs 100% locally.**
 
 **English** · [**فارسی (Persian)**](docs/README.fa.md)
 
@@ -75,9 +75,9 @@ Full prompts and agent recipes live in **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)*
 
 All screenshots below show the English LTR interface running against the isolated synthetic starter project (`DemoTech Store` / `seo_demo_001`).
 
-| Project Overview & One-Click First Crawl | Keywords CSV Import & 21-Field Architecture |
+| Project Overview & One-Click First Crawl | Keywords CSV Import & Site Architecture Map |
 | :---: | :---: |
-| ![SerpTect English project overview dashboard](./docs/screenshots/serptect-en-overview.webp) | ![SerpTect English keywords CSV import and 21-field page architecture matrix](./docs/screenshots/serptect-en-architecture.webp) |
+| ![SerpTect English project overview dashboard](./docs/screenshots/serptect-en-overview.webp) | ![SerpTect English keywords CSV import and site architecture keyword-mapping table](./docs/screenshots/serptect-en-architecture.webp) |
 | **Search Console CSV / ZIP Import (No OAuth)** | **Speed · Backlink Disavow · Regression Monitor** |
 | ![SerpTect English Search Console CSV import dashboard](./docs/screenshots/serptect-en-gsc.webp) | ![SerpTect English Speed audit, Disavow builder, and Regression Watchlist toolkit](./docs/screenshots/serptect-en-toolkit.webp) |
 
@@ -170,7 +170,7 @@ For example, suppose you run `serptect audit https://your-site.com/ --geo --html
 | **Backlink Spam & Safe `disavow.txt`** | No | No | **Built-in (`serptect disavow`)** |
 | **Speed / CWV Readiness + Monitor** | PSI API config | Partial | **Built-in zero-key + optional PSI** |
 | **Raw HTML vs. Playwright DOM Diff** | JS render toggle | Chrome crawl | **Dual-layer SSRF-guarded** |
-| **21-Field URL Architecture Matrix** | External sheets | External sheets | **Built-in parent/child matrix** |
+| **Site Architecture & Keyword Mapping** | External sheets | External sheets | **Built-in parent/child URL map (zero cannibalization)** |
 | **GEO / `/llms.txt` / 27 AI Bots** | Custom extract | Limited | **Built-in `SchemaGeoAnalyzer`** |
 | **Isolated Per-Site SQLite WAL** | Project files | Local DB | **Strict `PathGuard` isolation** |
 | **Bilingual EN (LTR) / FA (RTL) UI** | English | English | **Live navbar toggle** |
@@ -184,7 +184,7 @@ For example, suppose you run `serptect audit https://your-site.com/ --geo --html
 - **`core/cli.py`**: Unified `serptect` CLI (`audit`, `speed`, `gsc`, `keywords`, `disavow`, `monitor`, `demo`, `delete`, `web`, `mcp`, `mcp-config`, `skills`, `version`).
 - **`core/crawler/`**: SSRF-guarded `Scrapy` crawler, `Playwright` DOM renderer, `Crawl4AI` adapter, internal PageRank & orphan graph (`pagerank.py`), redirect tracer, and `SchemaGeoAnalyzer`.
 - **`core/application/`**: `gsc_csv_importer.py`, `keywords_csv_importer.py`, `backlink_disavow.py`, `speed_audit.py`, `monitor_service.py`, `tenant_use_cases.py`, and reporting services.
-- **`core/keywords/` & `core/url_manager/`**: Deterministic intent classifier, clustering, 21-field architecture adapter, `.xlsx` master workbook exporter, and Nginx / `.htaccess` / Next.js redirect synthesizer.
+- **`core/keywords/` & `core/url_manager/`**: Deterministic intent classifier, clustering, structured URL-to-keyword mapping adapter (21-column page schema), `.xlsx` master workbook exporter, and Nginx / `.htaccess` / Next.js redirect synthesizer.
 - **`core/security/` & `core/db/`**: Fail-closed `PathGuard`, `PreToolGuard`, and `PROD_DB_GUARD` isolating `tenants/<slug>/data/tenant_seo.db`.
 - **`core/web/` & `core/mcp_server.py`**: Bilingual EN/FA FastAPI dashboard (`101` routes, localhost-only default bind and CORS) and `94`-tool self-documenting MCP server.
 
