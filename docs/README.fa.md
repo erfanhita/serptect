@@ -26,7 +26,7 @@
 ---
 
 <div align="center">
-  <img src="./screenshots/serptect-demo-fa.gif" alt="نمای متحرک پنل وب فارسی سرپتکت شامل داشبورد، وارد کردن CSV کلمات و معماری صفحات، تحلیل سرچ کنسول، ابزار سرعت/دیساو/پایش و مدیریت پروژه‌ها" width="900" />
+  <img src="./screenshots/serptect-demo-fa.gif" alt="نمای متحرک پنل وب فارسی سرپتکت شامل داشبورد، وارد کردن CSV کلمات و معماری صفحات، تحلیل سرچ کنسول، ابزار سرعت، رد لینک اسپم و پایش و مدیریت پروژه‌ها" width="900" />
 </div>
 
 ---
@@ -87,8 +87,8 @@ serptect skills init my-technical-audit
 | نمای کلی پروژه و شروع اولین کرال | تحقیق کلمات کلیدی (CSV) و معماری صفحات سایت |
 | :---: | :---: |
 | ![نمای کلی داشبورد فارسی سرپتکت](./screenshots/serptect-fa-overview.webp) | ![جدول کلمات کلیدی و معماری صفحات سایت به زبان فارسی در سرپتکت](./screenshots/serptect-fa-architecture.webp) |
-| **تحلیل سرچ کنسول بدون نیاز به OAuth** | **سرعت · دیساو (Disavow) · پایش تغییرات** |
-| ![تحلیل آمار سرچ کنسول فارسی در سرپتکت](./screenshots/serptect-fa-gsc.webp) | ![بخش سرعت، ساخت فایل دیساو و پایش تغییرات فارسی در سرپتکت](./screenshots/serptect-fa-toolkit.webp) |
+| **تحلیل سرچ کنسول بدون نیاز به OAuth** | **سرعت · رد لینک اسپم (Disavow) · پایش تغییرات** |
+| ![تحلیل آمار سرچ کنسول فارسی در سرپتکت](./screenshots/serptect-fa-gsc.webp) | ![بخش سرعت، رد کردن بک‌لینک‌های اسپم (disavow.txt) و پایش تغییرات فارسی در سرپتکت](./screenshots/serptect-fa-toolkit.webp) |
 
 *(برای دیدن نسخه انگلیسی و تصاویر چپ‌به‌راست به [README.md](../README.md) بروید.)*
 

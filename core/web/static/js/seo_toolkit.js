@@ -50,7 +50,7 @@
     };
     setText("btnDashRunFirstCrawl", "Run First Crawl →", "اجرای اولین کرال ←");
     setText("btnImportKeywordsCsv", "Import Keywords CSV", "وارد کردن CSV کلمات");
-    setText("auditToolkitTabBtn", "Speed · Disavow · Monitor", "سرعت · دیساو · پایش");
+    setText("auditToolkitTabBtn", "Speed · Disavow · Monitor", "سرعت · رد لینک اسپم · پایش");
     setText("gscImportCsvBtn", "Import GSC CSV / ZIP", "وارد کردن CSV / ZIP سرچ کنسول");
     setText("btnGithubStarLabel", "Star on GitHub", "استار در گیت‌هاب");
     const starBtn = document.getElementById("btnGithubStar");
