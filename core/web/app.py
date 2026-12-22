@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="SerpTect — Web Management Panel",
     description="Engineering-grade SEO Management & Monitoring Dashboard",
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan
 )
 

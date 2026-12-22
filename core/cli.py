@@ -33,7 +33,7 @@ from core.crawler.schema_geo_analyzer import SchemaGeoAnalyzer
 from core.crawler.security import SSRFGuard, SecurityCrawlerError
 from core.providers.provenance import DataProvenance
 
-CLI_VERSION = "1.1.0"
+CLI_VERSION = "1.2.0"
 USER_AGENT = f"SerpTect/{CLI_VERSION} (+https://github.com/erfanhita/serptect)"
 
 

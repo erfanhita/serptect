@@ -472,7 +472,9 @@ def test_bilingual_ui_defaults_and_switching(monkeypatch):
     assert '/static/js/locales/dom_translations.js' in res_en.text
     # Zero client-specific or demo_tenant leakage
     assert "demo_tenant" not in res_en.text
-    assert "erfanhita" not in res_en.text.lower()
+    assert "erfanhita.com" not in res_en.text.lower()
+    assert "erfanhita_com" not in res_en.text.lower()
+    assert 'href="https://github.com/erfanhita/serptect"' in res_en.text
 
     # 3. Query param ?lang=fa switches HTML shell to FA / RTL
     res_fa_q = client.get("/?lang=fa")

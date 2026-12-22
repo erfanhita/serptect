@@ -197,7 +197,7 @@
     if (!container) return;
     const t = activeTenant();
     const defaultDomain =
-      (window.State && (window.State.tenants || []).find((x) => x.slug === t)?.primary_domain) || "https://erfanhita.com/";
+      (window.State && (window.State.tenants || []).find((x) => x.slug === t)?.primary_domain) || "https://example.org/";
 
     container.innerHTML = `
       <div>

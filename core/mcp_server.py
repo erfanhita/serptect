@@ -102,7 +102,7 @@ server = MCPServer(
     name="serptect-mcp",
     description="Local Multi-Tenant Technical SEO, GEO, GSC, Backlink Disavow, Speed & Monitoring MCP Server",
     instructions=SERPTECT_MCP_INSTRUCTIONS,
-    version="1.1.0",
+    version="1.2.0",
     website_url="https://erfanhita.com/projects/serptect/",
 )
 
@@ -114,7 +114,7 @@ server = MCPServer(
 def health_check() -> Dict[str, Any]:
     return {
         "status": "HEALTHY",
-        "engine": "SerpTect v1.1",
+        "engine": "SerpTect v1.2.0",
         "database": "SQLite WAL Mode (active)",
         "workspace_root": str(WORKSPACE_ROOT),
     }
@@ -849,7 +849,7 @@ def run_skill_quality_linter(
 )
 def get_ai_quickstart_guide() -> Dict[str, Any]:
     return {
-        "engine": "SerpTect v1.1.0",
+        "engine": "SerpTect v1.2.0",
         "instructions": SERPTECT_MCP_INSTRUCTIONS,
         "recommended_first_calls": ["list_tenants", "list_installed_skills", "get_available_capabilities"],
         "recipes": {

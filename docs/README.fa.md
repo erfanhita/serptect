@@ -4,78 +4,144 @@
 
 # سرپتکت (SerpTect)
 
-**ابزار منبع‌باز پایتونی، سرور MCP و پنل وب فارسی/انگلیسی برای ممیزی سئو تکنیکال، مقایسه رندر جاوااسکریپت، معماری ۲۱ ستونی سایت و آمادگی هوش مصنوعی (GEO) — با اجرای کاملاً محلی روی سیستم خودتان.**
+**ابزار سئو تکنیکال منبع‌باز، سرور MCP با ۹۴ ابزار و پنل وب فارسی/انگلیسی برای بررسی سئو سایت، مقایسه رندر جاوااسکریپت (DOM Diff)، معماری ۲۱ ستونی سایت و آمادگی هوش مصنوعی (GEO). اجرای کامل روی سیستم خودتان.**
 
 [**English**](../README.md) · **فارسی (Persian)**
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-234E5E.svg)](../LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](../pyproject.toml)
 [![CI](https://github.com/erfanhita/serptect/actions/workflows/ci.yml/badge.svg)](https://github.com/erfanhita/serptect/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Release-v1.1.0-1E5631.svg)](../CHANGELOG.md)
-[![Web UI: FastAPI EN/FA](https://img.shields.io/badge/Web_UI-FastAPI_%28EN%2FFA%29-009688.svg)](#شروع-سریع-در-۳-قدم)
+[![Release](https://img.shields.io/badge/Release-v1.2.0-1E5631.svg)](../CHANGELOG.md)
+[![MCP: 94 Tools](https://img.shields.io/badge/MCP-94_Tools-2563EB.svg)](#اتصال-و-اجرای-کامل-با-هوش-مصنوعی-در-۱-پرامپت)
 
-جایگزین فایل‌های اکسل پراکنده و کرالرهای ابری پرهزینه. در چند ثانیه با یک دستور یک‌خطی سایتتان را بررسی کنید، گزارش HTML مستقل بگیرید، با **Docker** پنل وب فارسی را بالا بیاورید یا سرپتکت را از طریق **MCP** مستقیم به Claude Desktop و Cursor وصل کنید.
+به‌جای پرداخت اشتراک سالانه کرالرها و جابه‌جایی بین چند فایل اکسل، فقط یک پرامپت به هوش مصنوعی کدنویسی خود بدهید تا سرپتکت را نصب و متصل کند و تحلیل سئو سایت را روی سیستم خودتان شروع کند. اگر هم ترجیح می‌دهید مستقیم با ترمینال یا پنل وب کار کنید، همه‌چیز در چند ثانیه آماده است.
 
-اگر سرپتکت در کار شما مفید بوده است، با ثبت یک **Star** به دیده‌شدن پروژه کمک کنید.
+اگر این ابزار سئو زمان ممیزی شما را کم کرد یا خطای پنهانی پیدا کرد، با زدن **Star** به دیده‌شدن پروژه کمک کنید.
 
-[شروع سریع در ۳ قدم](#شروع-سریع-در-۳-قدم) · [اجرای با Docker](#اجرای-سریع-با-docker) · [اتصال MCP](#اتصال-به-هوش-مصنوعی-با-mcp) · [تصاویر پنل وب](#تصاویر-پنل-وب-دوزبانه) · [صفحه محصول در سایت](https://erfanhita.com/fa/projects/serptect/)
+[شروع با ۱ پرامپت هوش مصنوعی](#اتصال-و-اجرای-کامل-با-هوش-مصنوعی-در-۱-پرامپت) · [تصاویر فارسی پنل](#تصاویر-فارسی-پنل-وب) · [شروع سریع دستی](#شروع-سریع-دستی-در-۳۰-ثانیه) · [صفحه محصول در سایت](https://erfanhita.com/fa/projects/serptect/)
 
 </div>
 
 ---
 
-## تصاویر پنل وب دوزبانه
-
-| نمای داشبورد فارسی (RTL) | نقشه ۲۱ ستونی معماری صفحات و کلمات کلیدی (فارسی) |
-| :---: | :---: |
-| ![نمای داشبورد فارسی سرپتکت](./screenshots/serptect-fa-overview.webp) | ![ماتریس ۲۱ ستونی معماری صفحات فارسی سرپتکت](./screenshots/serptect-fa-architecture.webp) |
+<div align="center">
+  <img src="./screenshots/serptect-demo-fa.gif" alt="نمای متحرک پنل وب فارسی سرپتکت شامل داشبورد، وارد کردن CSV کلمات و معماری صفحات، تحلیل سرچ کنسول، ابزار سرعت/دیساو/پایش و مدیریت پروژه‌ها" width="900" />
+</div>
 
 ---
 
-## سرپتکت چه کارهایی را خودکار می‌کند؟
+## اتصال و اجرای کامل با هوش مصنوعی در ۱ پرامپت
 
-1. **ممیزی یک‌خطی و گزارش HTML مستقل (`serptect audit`)**  
-   بدون ساخت هیچ فایل کانفیگی، هر URL را برای وضعیت HTTP، ریدایرکت‌ها، عرض پیکسلی تایتل (`<= 580px`) و متادیسکریپشن (`<= 920px`)، کنونیکال، H1، لینک‌های داخلی/خارجی و تصاویر بدون alt بررسی می‌کند.
-2. **کشف خطاهای پنهان رندر (`View Source` در برابر `Playwright`)**  
-   صفحاتی را که در مرورگر سالم دیده می‌شوند اما در HTML اولیه کنونیکال، H1 یا لینک‌های داخلی ندارند، سریع شناسایی می‌کند.
-3. **نقشه ۲۱ ستونی معماری سایت بدون کنیبالیزیشن**  
-   به‌جای لیست تخت کلمات کلیدی، برای هر صفحه والد، فرزند، شواهد SERP و وضعیت حفظ/ادغام/۳۰۱ را ثبت می‌کند تا دو صفحه هم‌موضوع با هم رقابت نکنند.
-4. **سنجش آمادگی هوش مصنوعی (`GEO` و `llms.txt`)**  
-   ساختار JSON-LD، اعتبار فایل `llms.txt` و دسترسی ۲۷ ربات هوش مصنوعی در `robots.txt` را امتیازدهی می‌کند.
-5. **پنل وب فارسی و انگلیسی با ایزولاسیون کامل پروژه‌ها**  
-   هر وب‌سایت دیتابیس `SQLite WAL` مجزای خودش را دارد و خروجی اکسل، بریف راست‌به‌چپ `.docx` و قوانین ریدایرکت Nginx/`.htaccess` مستقیم آماده می‌شود.
+سرپتکت روی سرور MCP (Model Context Protocol) خود **۹۴ ابزار** به‌همراه راهنمای داخلی (`SERPTECT_MCP_INSTRUCTIONS`) و ابزار `get_ai_quickstart_guide` دارد. به همین دلیل وقتی **Claude Code**، **Google Antigravity**، **Cursor** یا **Claude Desktop** را به سرپتکت وصل می‌کنید، هوش مصنوعی بدون نیاز به توضیح اضافه می‌داند هر ابزار چه کاری انجام می‌دهد و قوانین اصالت داده (Data Provenance) را رعایت می‌کند.
 
----
+کافی است این یک پرامپت را داخل هوش مصنوعی خود بفرستید:
 
-## شروع سریع در ۳ قدم
+<div dir="ltr">
+
+```text
+مخزن https://github.com/erfanhita/serptect.git را در مسیر ./serptect کلون کن،
+یک محیط مجازی پایتون بساز و با `pip install -e .` نصبش کن.
+بعد با دستور `serptect mcp-config` این سرور MCP را به کلاینت فعلی من وصل کن.
+اگر پوشه اسکیل‌های شخصی (SKILL.md) دارم، آن را از طریق `SERPTECT_GLOBAL_SKILLS_DIR` فقط‌به‌صورت خواندنی متصل کن.
+در ادامه ابزارهای `list_tenants`، `list_installed_skills` و `get_ai_quickstart_guide` را اجرا کن.
+در پایان یک پروژه برای https://YOUR-DOMAIN.com بساز و بررسی سئو تکنیکال، بررسی اسکیما سایت،
+وضعیت ۲۷ ربات هوش مصنوعی و سرعت صفحه را با برچسب اصالت داده گزارش بده.
+```
+
+</div>
+
+بعد از اجرای این پرامپت، هوش مصنوعی این مراحل را انجام می‌دهد:
+1. نسخه سبک هسته سرپتکت را بدون نیاز به دانلود سنگین Chromium نصب می‌کند.
+2. اتصال MCP را با مسیرهای دقیق سیستم شما تنظیم می‌کند و دیتابیس هر سایت را جدا در `tenants/<slug>/data/tenant_seo.db` نگه می‌دارد.
+3. اسکیل‌های شخصی شما (`SKILL.md`) را فقط‌به‌صورت خواندنی می‌خواند و خطاهای سئو سایت را بر اساس داده واقعی (`FIRST_PARTY_MEASURED`، `FIELD_OBSERVED`، `USER_IMPORTED`، `THIRD_PARTY_ESTIMATE` یا `MODEL_HYPOTHESIS`) دسته‌بندی می‌کند.
+
+### ساخت دستی فایل تنظیمات MCP و اتصال اسکیل شخصی
 
 <div dir="ltr">
 
 ```bash
-# 1. Clone and install lightweight core (no Chromium or WeasyPrint needed to start)
+# Claude Code (prints the ready-to-run `claude mcp add` command)
+serptect mcp-config --client claude-code --skills-dir /path/to/your/skills
+
+# Google Antigravity, Cursor, or Claude Desktop (prints exact JSON)
+serptect mcp-config --client antigravity
+serptect mcp-config --client cursor
+serptect mcp-config --client claude-desktop
+
+# List connected skills or scaffold a new SKILL.md template
+serptect skills list
+serptect skills init my-technical-audit
+```
+
+</div>
+
+راهنمای کامل و نمونه‌پرامپت‌های آماده در **[docs/AI_AGENTS.md](./AI_AGENTS.md)** قرار دارد.
+
+---
+
+## تصاویر فارسی پنل وب
+
+تمام تصاویر این بخش از رابط فارسی و راست‌به‌چپ (RTL) سرپتکت روی پروژه نمونه ایزوله (`DemoTech Store` با شناسه `seo_demo_001`) گرفته شده‌اند.
+
+| نمای کلی پروژه و شروع اولین کرال | وارد کردن CSV کلمات کلیدی و معماری ۲۱ ستونی |
+| :---: | :---: |
+| ![نمای کلی داشبورد فارسی سرپتکت](./screenshots/serptect-fa-overview.webp) | ![جدول کلمات کلیدی و معماری ۲۱ ستونی فارسی در سرپتکت](./screenshots/serptect-fa-architecture.webp) |
+| **تحلیل سرچ کنسول بدون نیاز به OAuth** | **سرعت · دیساو (Disavow) · پایش تغییرات** |
+| ![تحلیل آمار سرچ کنسول فارسی در سرپتکت](./screenshots/serptect-fa-gsc.webp) | ![بخش سرعت، ساخت فایل دیساو و پایش تغییرات فارسی در سرپتکت](./screenshots/serptect-fa-toolkit.webp) |
+
+*(برای دیدن نسخه انگلیسی و تصاویر چپ‌به‌راست به [README.md](../README.md) بروید.)*
+
+---
+
+## سرپتکت به چه کارهایی در سئو سایت می‌آید؟
+
+1. **ممیزی سئو تکنیکال و بررسی سئو سایت در چند ثانیه (`serptect audit`)**  
+   بدون ساخت فایل تنظیمات، وضعیت HTTP، زنجیره‌های ریدایرکت ۳۰۱/۳۰۲، عرض پیکسلی تایتل (سقف `580px`)، متادیسکریپشن (سقف `920px`)، کنونیکال، هدینگ `H1`، لینک‌های داخلی و خارجی و تصاویر بدون `alt` را بررسی می‌کند و خروجی HTML مستقل می‌سازد.
+2. **کشف خطاهای پنهان رندر جاوااسکریپت (Raw HTML در برابر Playwright)**  
+   کد خام سرور را با خروجی رندرشده مرورگر مقایسه می‌کند تا صفحاتی که در مرورگر سالم دیده می‌شوند اما در HTML اولیه کنونیکال، `H1` یا لینک داخلی ندارند، مشخص شوند.
+3. **نقشه ۲۱ ستونی معماری سایت و جلوگیری از کنیبالیزیشن**  
+   به‌جای لیست تخت کلمات کلیدی، برای هر صفحه والد، فرزند، شواهد SERP و اقدام نهایی (`KEEP`، `OPTIMIZE`، `SPLIT`، `MERGE`، `301` یا `410`) را ثبت می‌کند تا دو صفحه هم‌موضوع با یکدیگر رقابت نکنند.
+4. **بررسی اسکیما سایت و آمادگی هوش مصنوعی سئو (GEO)**  
+   ساختار `JSON-LD`، تگ‌های `OpenGraph`، اعتبار فایل `llms.txt` و دسترسی ۲۷ ربات هوش مصنوعی (`GPTBot`، `ClaudeBot`، `PerplexityBot` و بقیه) را در فایل `robots.txt` ارزیابی می‌کند.
+5. **تحلیل سرچ کنسول و وارد کردن CSV کلمات کلیدی**  
+   خروجی `.zip` یا `.csv` سرچ کنسول را بدون نیاز به تنظیم Google Cloud OAuth و فایل کلید API می‌خواند. خروجی‌های `Semrush`، `Ahrefs`، `Google Keyword Planner`، `KWFinder` و `Ubersuggest` را نیز با تشخیص خودکار نیت جستجو (Search Intent) وارد می‌کند.
+6. **سرعت صفحه، ممیزی بک‌لینک اسپم (`disavow.txt`) و پایش تغییرات**  
+   زمان پاسخ اولیه سرور (`TTFB`)، حجم HTML، فشرده‌سازی و ریسک `CLS` را اندازه می‌گیرد. برای ساخت فایل `disavow.txt`، دامنه‌های معتبر مانند `.edu`، `.gov` و `github.com` را محافظت می‌کند و قوانین قبلی را نگه می‌دارد. همچنین آدرس‌های کلیدی را برای افت وضعیت HTTP به `404`، حذف کنونیکال یا اضافه‌شدن `noindex` پایش می‌کند.
+
+---
+
+## شروع سریع دستی در ۳۰ ثانیه
+
+<div dir="ltr">
+
+```bash
+# 1. Clone and install lightweight core
 git clone https://github.com/erfanhita/serptect.git
 cd serptect
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
 
-# 2. One-line live audit with standalone HTML & JSON reports
-serptect audit https://erfanhita.com/ --geo --html report.html --json report.json
+# 2. One-line technical SEO, Schema & GEO audit -> offline HTML + JSON report
+serptect audit https://example.org/ --geo --html report.html --json report.json
 
-# 3. Run the isolated demo project and launch the Persian Web UI (bound to 127.0.0.1)
+# 3. Speed check, GSC CSV/ZIP import, Keywords CSV import, Disavow & Monitor
+serptect speed https://example.org/
+serptect gsc import seo_demo_001 ~/Downloads/Performance.zip
+serptect keywords import seo_demo_001 ~/Downloads/keywords.csv
+serptect disavow ~/Downloads/backlinks.csv --out disavow.txt
+serptect monitor add seo_demo_001 https://your-site.com/ --cadence weekly
+
+# 4. Run demo project & launch Persian RTL Web UI (localhost only)
 serptect demo
 serptect web --lang fa --host 127.0.0.1 --port 8000
 ```
 
 </div>
 
-پس از باز کردن `http://127.0.0.1:8000`، پروژه نمونه **`DemoTech Store (seo_demo_001)`** بلافاصله در داشبورد نمایش داده می‌شود.
+پس از باز کردن `http://127.0.0.1:8000`، پروژه نمونه **`DemoTech Store (seo_demo_001)`** آماده نمایش است. هر زمان خواستید فقط روی سایت‌های خودتان کار کنید، از مسیر **تنظیمات و مدیریت ← پروژه‌ها** دکمه **حذف دمو** را بزنید یا دستور `serptect delete seo_demo_001 --yes` را اجرا کنید.
 
-*(برای مقایسه رندر جاوااسکریپت با Playwright، اکستنشن‌های اختیاری را نصب کنید: `pip install -e ".[crawler,browser,analytics]"` و سپس `playwright install chromium`.)*
-
----
-
-## اجرای سریع با Docker
+برای اجرای سریع با Docker نیز این دستور کافی است:
 
 <div dir="ltr">
 
@@ -85,70 +151,28 @@ SERPTECT_DEFAULT_LANG=fa docker compose up --build
 
 </div>
 
-پنل وب فارسی با پروژه نمونه آماده روی `http://127.0.0.1:8000` بالا می‌آید.
+---
+
+## مقایسه صادقانه با ابزارهای پولی و حدود کاربرد
+
+سرپتکت جایگزین دیتابیس ابری بک‌لینک یا بانک حجم جستجوی ابزارهایی مثل `Ahrefs`، `Semrush` یا سرویس‌های ایرانی نیست. اما در بخش کرال محلی، مقایسه رندرینگ، معماری ۲۱ ستونی، تحلیل سرچ کنسول، آمادگی هوش مصنوعی (GEO) و اتصال مستقیم به MCP، تمام کارهای یک **ابزار بررسی سئو سایت** و **ابزار آنالیز سئو سایت** را به‌صورت رایگان و تحت مجوز **Apache 2.0** انجام می‌دهد.
 
 ---
 
-## وارد کردن آمار Google Search Console (بدون نیاز به OAuth)
+## معماری، تست‌های خودکار و مشارکت
 
-از **سرچ کنسول ← Performance ← Export ← Download CSV** خروجی `.zip` یا فایل `.csv` تکی (Queries، Pages، Dates، Countries، Devices) را دانلود کنید و مستقیم وارد پنل وب (**سرچ کنسول ← وارد کردن CSV / ZIP**) یا CLI کنید:
+- **کد و تست‌ها:** هسته شامل **`170` ماژول داخل `core/`** (**`236` فایل پایتون** شامل `63` فایل تست)، **`101` مسیر FastAPI** و **`94` ابزار MCP** است.
+- **اجرای تست‌ها:** تمام **`332` تست `pytest`** روی دیتابیس‌های نمونه ایزوله اجرا می‌شوند و در GitHub Actions CI روی Python `3.11` و `3.12` پاس شده‌اند.
+- **امنیت و حریم خصوصی:** فایل‌های مشتریان، کلیدهای API، دیتابیس‌های محلی و اسکیل‌های شخصی در مخزن عمومی منتشر نشده‌اند. تمام درخواست‌های شبکه از محافظ `SSRFGuard` عبور می‌کنند و اجرای پیش‌فرض پنل وب محدود به `127.0.0.1` است.
 
-<div dir="ltr">
-
-```bash
-serptect gsc import seo_demo_001 ~/Downloads/example.com-Performance.zip
-serptect gsc stats seo_demo_001
-```
-
-</div>
+برای مشارکت به [CONTRIBUTING.md](../CONTRIBUTING.md)، برای قوانین رفتار به [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) و برای تاریخچه تغییرات به [CHANGELOG.md](../CHANGELOG.md) مراجعه کنید.
 
 ---
 
-## اتصال به هوش مصنوعی (Claude Code · Antigravity · Cursor) و اسکیل‌های شخصی
+## لینک‌ها و لایسنس
 
-با یک دستور کانفیگ آماده را برای کلاینت هوش مصنوعی خود بسازید (و در صورت تمایل مسیر پوشه `SKILL.md`های شخصی خودتان را متصل کنید):
-
-<div dir="ltr">
-
-```bash
-# Claude Code
-serptect mcp-config --client claude-code --skills-dir /path/to/your/skills
-
-# Google Antigravity / Claude Desktop / Cursor
-serptect mcp-config --client antigravity
-serptect mcp-config --client cursor
-
-# List or scaffold custom skills
-serptect skills list
-serptect skills init my-audit-checklist
-```
-
-</div>
-
-راهنمای کامل و پرامپت‌های آماده: **[docs/AI_AGENTS.md](./AI_AGENTS.md)**.
-
----
-
-## اجرای تست‌ها
-
-<div dir="ltr">
-
-```bash
-pip install -e ".[dev]"
-pytest -q
-```
-
-</div>
-
-هسته موتور شامل **`228` فایل پایتون** (**`164` ماژول داخل `core/`** و **`61` فایل تست**) و **`91` مسیر FastAPI** است که روی دیتابیس‌های نمونه ایزوله اجرا می‌شوند. در مخزن عمومی هیچ داده خصوصی از سایت مشتریان یا اسکیل‌های شخصی منتشر نشده است.
-
----
-
-## مشارکت، لایسنس و لینک‌ها
-
-- **راهنمای مشارکت:** [CONTRIBUTING.md](../CONTRIBUTING.md) · [تاریخچه تغییرات (CHANGELOG)](../CHANGELOG.md)
 - **لایسنس:** [Apache License 2.0](../LICENSE)
-- **توسعه‌دهنده:** [عرفان هیتا](https://erfanhita.com/fa/) · [صفحه محصول سرپتکت در سایت](https://erfanhita.com/fa/projects/serptect/) · [پروفایل گیت‌هاب](https://github.com/erfanhita)
+- **توسعه‌دهنده:** [عرفان هیتا](https://erfanhita.com/fa/) · [صفحه محصول سرپتکت در سایت](https://erfanhita.com/fa/projects/serptect/) · [انتشار نسخه v1.2.0](https://github.com/erfanhita/serptect/releases/tag/v1.2.0)
 
 ---
 
@@ -157,7 +181,7 @@ pytest -q
 
 <br>
 
-سرپتکت به‌صورت رایگان، منبع‌باز و بدون تبلیغات توسعه و نگهداری می‌شود. اگر این ابزار در کار شما مفید بوده است، می‌توانید به‌دلخواه با ارسال USDT از ادامه توسعه آن حمایت کنید.
+سرپتکت یک **ابزار سئو سایت رایگان** و منبع‌باز است و تبلیغات یا پلن پولی ندارد. اگر این ابزار در پروژه‌های شما مفید بوده است، می‌توانید به‌دلخواه با ارسال USDT از ادامه توسعه آن حمایت کنید.
 
 | مشخصات | مقدار |
 | :--- | :--- |
