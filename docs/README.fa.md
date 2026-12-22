@@ -89,27 +89,43 @@ SERPTECT_DEFAULT_LANG=fa docker compose up --build
 
 ---
 
-## اتصال به هوش مصنوعی با MCP
+## وارد کردن آمار Google Search Console (بدون نیاز به OAuth)
 
-برای اتصال سرپتکت به **Claude Desktop**، **Cursor** یا **Antigravity**:
+از **سرچ کنسول ← Performance ← Export ← Download CSV** خروجی `.zip` یا فایل `.csv` تکی (Queries، Pages، Dates، Countries، Devices) را دانلود کنید و مستقیم وارد پنل وب (**سرچ کنسول ← وارد کردن CSV / ZIP**) یا CLI کنید:
 
 <div dir="ltr">
 
-```json
-{
-  "mcpServers": {
-    "serptect": {
-      "command": "/path/to/serptect/.venv/bin/serptect",
-      "args": ["mcp"],
-      "env": {
-        "SERPTECT_HOME": "/path/to/serptect"
-      }
-    }
-  }
-}
+```bash
+serptect gsc import seo_demo_001 ~/Downloads/example.com-Performance.zip
+serptect gsc stats seo_demo_001
 ```
 
 </div>
+
+---
+
+## اتصال به هوش مصنوعی (Claude Code · Antigravity · Cursor) و اسکیل‌های شخصی
+
+با یک دستور کانفیگ آماده را برای کلاینت هوش مصنوعی خود بسازید (و در صورت تمایل مسیر پوشه `SKILL.md`های شخصی خودتان را متصل کنید):
+
+<div dir="ltr">
+
+```bash
+# Claude Code
+serptect mcp-config --client claude-code --skills-dir /path/to/your/skills
+
+# Google Antigravity / Claude Desktop / Cursor
+serptect mcp-config --client antigravity
+serptect mcp-config --client cursor
+
+# List or scaffold custom skills
+serptect skills list
+serptect skills init my-audit-checklist
+```
+
+</div>
+
+راهنمای کامل و پرامپت‌های آماده: **[docs/AI_AGENTS.md](./AI_AGENTS.md)**.
 
 ---
 

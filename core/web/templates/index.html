@@ -1653,6 +1653,7 @@
 <span class="badge-status active" data-i18n="ui.k552" id="gscHeaderConnBadge">GSC Connected</span>
 <span class="gsc-prop-pill" id="gscHeaderPropUrl"></span>
 <span class="provenance-tag measured">FIRST_PARTY_MEASURED</span>
+<button class="btn btn-secondary btn-sm" id="gscImportCsvBtn" type="button">Import GSC CSV / ZIP</button>
 <button class="btn btn-primary btn-sm" data-i18n="ui.k553" id="gscSyncNowBtn" type="button">Live Sync</button>
 </div>
 </div>
@@ -1668,6 +1669,7 @@
 <button class="pill-filter gsc-period-pill" data-days="90" data-i18n="ui.k558" type="button">90d</button>
 </div>
 </div>
+<div id="gscImportedStage" style="margin-bottom:16px;"></div>
 <div id="gscContentStage"></div>
 </section>
 </main>
@@ -1965,13 +1967,47 @@
 </div>
 </div>
 </div>
+<!-- Import Google Search Console CSV / ZIP Modal -->
+<div class="modal-overlay" id="gscImportModal">
+<div class="modal-box">
+<div class="modal-header">
+<h3 id="gscImportModalTitle">Import Google Search Console Export (CSV / ZIP)</h3>
+<button aria-label="Close" class="modal-close" data-close="gscImportModal" type="button">×</button>
+</div>
+<div class="modal-body">
+<p id="gscImportHelp" style="font-size:0.86rem; color:var(--text-secondary); margin-bottom:12px;">
+In Google Search Console, open <strong>Performance → Export → Download CSV</strong>, then select the downloaded <code>.zip</code> or any individual <code>.csv</code> file (Queries, Pages, Chart/Dates, Countries, Devices). No Google Cloud OAuth or API key required.
+</p>
+<div class="form-group">
+<label for="gscImportFileInput">CSV or ZIP file</label>
+<input accept=".csv,.zip" class="form-control" id="gscImportFileInput" type="file"/>
+</div>
+<div class="form-group">
+<label for="gscImportTypeSelect">Dataset type (optional)</label>
+<select class="form-control" id="gscImportTypeSelect">
+<option value="">Auto-detect</option>
+<option value="queries">Queries</option>
+<option value="pages">Pages</option>
+<option value="dates">Dates (Chart)</option>
+<option value="countries">Countries</option>
+<option value="devices">Devices</option>
+</select>
+</div>
+<div id="gscImportStatus" style="font-size:0.84rem; margin-top:8px;"></div>
+</div>
+<div class="modal-footer">
+<button class="btn btn-secondary btn-sm" data-close="gscImportModal" type="button">Cancel</button>
+<button class="btn btn-primary btn-sm" id="gscImportSubmitBtn" type="button">Import Data</button>
+</div>
+</div>
+</div>
 <!-- Toast Container -->
 <div class="toast-container" id="toastContainer"></div>
 <script src="/static/js/i18n.js?v=20261212_i18n1"></script>
   <script src="/static/js/locales/dom_translations.js?v=20261212_i18n1"></script>
   <script src="/static/js/app.js?v=20261222_oss1"></script>
 <script src="/static/js/crawl_studio.js?v=20261212_i18n1"></script>
-<script src="/static/js/gsc_analytics.js?v=20261212_i18n1"></script>
+<script src="/static/js/gsc_analytics.js?v=20261222_gsc_csv1"></script>
 <script src="/static/js/url_manager.js?v=20261212_i18n1"></script>
 <script src="/static/js/workboard_v2.js?v=20261212_i18n1"></script>
 </body>

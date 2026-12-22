@@ -541,6 +541,36 @@ def main(argv: Optional[List[str]] = None) -> int:
     # mcp
     sub.add_parser("mcp", help="Launch the SerpTect MCP stdio server")
 
+    # mcp-config
+    p_mcp_cfg = sub.add_parser("mcp-config", help="Generate copy-paste MCP config for Claude Code, Antigravity, Claude Desktop, or Cursor")
+    p_mcp_cfg.add_argument(
+        "--client",
+        choices=["claude-code", "antigravity", "claude-desktop", "cursor", "json"],
+        default="json",
+        help="Target AI client format",
+    )
+    p_mcp_cfg.add_argument("--skills-dir", type=str, default=None, help="Optional path to your own read-only SKILL.md directory")
+    p_mcp_cfg.add_argument("--workspace", type=str, default=None, help="Optional SERPTECT_HOME workspace path (defaults to cwd)")
+
+    # gsc
+    p_gsc = sub.add_parser("gsc", help="Import and inspect Google Search Console CSV/ZIP exports locally")
+    gsc_sub = p_gsc.add_subparsers(dest="gsc_command")
+    p_gsc_imp = gsc_sub.add_parser("import", help="Import a GSC .csv or .zip export into a tenant's SQLite DB")
+    p_gsc_imp.add_argument("tenant", help="Tenant slug (e.g. my_site or seo_demo_001)")
+    p_gsc_imp.add_argument("file", help="Path to exported .csv or .zip file from Google Search Console")
+    p_gsc_imp.add_argument("--type", dest="data_type", choices=["queries", "pages", "dates", "countries", "devices"], default=None, help="Optional dataset type override")
+    p_gsc_stats = gsc_sub.add_parser("stats", help="Show summary and top rows from imported GSC data")
+    p_gsc_stats.add_argument("tenant", help="Tenant slug")
+    p_gsc_stats.add_argument("--type", dest="data_type", default=None, help="Dataset type to display (e.g. queries, pages)")
+    p_gsc_stats.add_argument("--limit", type=int, default=15, help="Max rows to print (default: 15)")
+
+    # skills
+    p_skills = sub.add_parser("skills", help="List workspace/external SKILL.md skills or scaffold a new template")
+    skills_sub = p_skills.add_subparsers(dest="skills_command")
+    skills_sub.add_parser("list", help="List installed workspace and external read-only skills")
+    p_skills_init = skills_sub.add_parser("init", help="Create a starter SKILL.md template under skills/<slug>/")
+    p_skills_init.add_argument("slug", help="Skill slug (lowercase letters, numbers, hyphens)")
+
     # version
     sub.add_parser("version", help="Print SerpTect version")
 
@@ -588,6 +618,97 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "mcp":
         from core.mcp_server import server
         server.run()
+        return 0
+
+    if args.command == "mcp-config":
+        import shutil
+        ws = str(Path(args.workspace or Path.cwd()).resolve())
+        cmd = shutil.which("serptect") or sys.executable
+        cmd_args = ["mcp"] if cmd.endswith("serptect") else ["-m", "core.cli", "mcp"]
+        env_map: Dict[str, str] = {"SERPTECT_HOME": ws}
+        if args.skills_dir:
+            env_map["SERPTECT_GLOBAL_SKILLS_DIR"] = str(Path(args.skills_dir).expanduser().resolve())
+        payload = {"mcpServers": {"serptect": {"command": cmd, "args": cmd_args, "env": env_map}}}
+        if args.client == "claude-code":
+            env_flags = " ".join(f'-e {k}="{v}"' for k, v in env_map.items())
+            args_str = " ".join(cmd_args)
+            print(f'claude mcp add serptect {env_flags} -- "{cmd}" {args_str}')
+        else:
+            print(json.dumps(payload, indent=2))
+        return 0
+
+    if args.command == "gsc":
+        from core.application.gsc_csv_importer import GSCCSVImporter
+        importer = GSCCSVImporter()
+        if args.gsc_command == "import":
+            try:
+                res = importer.import_file(args.tenant, Path(args.file), override_type=args.data_type)
+            except (FileNotFoundError, ValueError) as exc:
+                print(f"[ERROR] {exc}", file=sys.stderr)
+                return 1
+            print(f"[OK] Imported {res['imported_count']} GSC dataset(s) into tenant '{res['tenant_slug']}' ({res['data_provenance']}):")
+            for ds in res["datasets"]:
+                print(
+                    f"  - {ds['dim_type']:<10} | {ds['row_count']:>5} rows | "
+                    f"Clicks: {ds['total_clicks']:>7} | Impr: {ds['total_impressions']:>9} | "
+                    f"CTR: {ds['avg_ctr']}% | Avg Pos: {ds['avg_position']}"
+                )
+            return 0
+        if args.gsc_command == "stats":
+            res = importer.get_imports(args.tenant, dim_type=args.data_type, limit=args.limit)
+            if res["status"] == "EMPTY":
+                print(f"[INFO] No GSC CSV/ZIP data imported yet for '{args.tenant}'.")
+                print(f"       Run: serptect gsc import {args.tenant} <path-to-gsc-export.csv|zip>")
+                return 0
+            print(f"=== Imported GSC Stats for '{res['tenant_slug']}' ({res['data_provenance']}) ===")
+            for ds in res["datasets"]:
+                print(
+                    f"  [{ds['dim_type']}] rows={ds['row_count']} clicks={ds['total_clicks']} "
+                    f"impressions={ds['total_impressions']} ctr={ds['avg_ctr']}% pos={ds['avg_position']}"
+                )
+            print(f"\nTop {len(res['rows'])} ({res['active_dim_type']}):")
+            for r in res["rows"]:
+                print(f"  {r['clicks']:>6} clicks | {r['impressions']:>8} impr | {r['ctr']:>5}% | pos {r['position']:>5} | {r['dim_key']}")
+            return 0
+        p_gsc.print_help()
+        return 0
+
+    if args.command == "skills":
+        from core.skills.skill_registry import SkillRegistry
+        reg = SkillRegistry()
+        if args.skills_command == "list":
+            data = reg.list_skills(include_global=True)
+            print(f"Workspace skills ({data['workspace_skills_count']}):")
+            for s in data["workspace_skills"]:
+                print(f"  - {s['slug']}: {s['description']}")
+            print(f"External skills ({data['global_skills_count']}):")
+            for s in data["global_skills"]:
+                print(f"  - {s['slug']} (read-only): {s['description']}")
+            return 0
+        if args.skills_command == "init":
+            clean_slug = re.sub(r"[^a-z0-9-]", "-", args.slug.lower()).strip("-")
+            if not clean_slug:
+                print("[ERROR] Invalid skill slug.", file=sys.stderr)
+                return 1
+            dest_dir = Path.cwd() / "skills" / clean_slug
+            dest_file = dest_dir / "SKILL.md"
+            if dest_file.exists():
+                print(f"[ERROR] Skill already exists: {dest_file}", file=sys.stderr)
+                return 1
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest_file.write_text(
+                f"---\n"
+                f"name: {clean_slug}\n"
+                f"description: Custom SEO workflow skill for SerpTect and MCP agents.\n"
+                f"category: general\n"
+                f"---\n\n"
+                f"# {clean_slug}\n\n"
+                f"Describe the exact checks, thresholds, and output format your AI agent should follow when using SerpTect.\n",
+                encoding="utf-8",
+            )
+            print(f"[OK] Created skill template: {dest_file}")
+            return 0
+        p_skills.print_help()
         return 0
 
     parser.print_help()

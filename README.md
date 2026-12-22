@@ -92,25 +92,38 @@ The container pre-loads the demo project and exposes the dashboard strictly on `
 
 ---
 
-## MCP Server (Claude Desktop · Cursor · Antigravity)
+## Google Search Console (CSV / ZIP Import — No OAuth Needed)
 
-SerpTect ships a built-in **Model Context Protocol (MCP)** stdio server (`core/mcp_server.py` / `serptect mcp`) so AI coding agents can run technical audits, inspect tenants, and read architecture maps safely inside isolated SQLite workspaces.
+Export directly from **Google Search Console → Performance → Export → Download CSV** (`.zip` or individual `.csv` files for Queries, Pages, Dates, Countries, or Devices) and import them straight into any isolated tenant:
 
-Add this block to your MCP client config (update paths to match your checkout):
-
-```json
-{
-  "mcpServers": {
-    "serptect": {
-      "command": "/path/to/serptect/.venv/bin/serptect",
-      "args": ["mcp"],
-      "env": {
-        "SERPTECT_HOME": "/path/to/serptect"
-      }
-    }
-  }
-}
+```bash
+serptect gsc import seo_demo_001 ~/Downloads/example.com-Performance.zip
+serptect gsc stats seo_demo_001
 ```
+
+You can also upload directly inside the Web UI (**Search Console → Import GSC CSV / ZIP**), and connected AI agents can query the imported metrics via the `get_gsc_csv_imports` MCP tool.
+
+---
+
+## AI Agents (Claude Code · Antigravity · Claude Desktop · Cursor) & Custom Skills
+
+Generate exact, copy-paste MCP config for your local environment with one command (optionally attaching your own read-only `SKILL.md` skills directory):
+
+```bash
+# Claude Code (one-line command)
+serptect mcp-config --client claude-code --skills-dir /path/to/your/skills
+
+# Google Antigravity / Claude Desktop / Cursor (JSON config)
+serptect mcp-config --client antigravity
+serptect mcp-config --client cursor
+serptect mcp-config --client claude-desktop
+
+# Manage workspace & custom skills
+serptect skills list
+serptect skills init my-audit-checklist
+```
+
+Full step-by-step setup and starter prompts: **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)**.
 
 ---
 

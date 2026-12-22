@@ -465,6 +465,17 @@ def list_search_console_sitemaps(tenant_slug: str, property_id: str) -> Dict[str
     return gsc_uc.list_sitemaps(tenant_slug, property_id)
 
 
+@server.tool(name="get_gsc_csv_imports", description="Reads locally imported Google Search Console CSV/ZIP datasets (queries, pages, dates, countries, devices) for a tenant without requiring API credentials.")
+def get_gsc_csv_imports(tenant_slug: str, dim_type: str = "", search: str = "", limit: int = 100) -> Dict[str, Any]:
+    from core.application.gsc_csv_importer import GSCCSVImporter
+    return GSCCSVImporter(workspace_root=WORKSPACE_ROOT).get_imports(
+        tenant_slug=tenant_slug,
+        dim_type=dim_type or None,
+        search=search,
+        limit=limit,
+    )
+
+
 # =============================================================================
 # Group L: Google Drive Hub & Management
 # =============================================================================

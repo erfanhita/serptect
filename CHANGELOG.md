@@ -5,6 +5,8 @@ All notable changes to **SerpTect** are documented in this file.
 ## [1.1.0] - 2026-12-22
 
 ### Added
+- **Google Search Console CSV / ZIP Import (No OAuth Required):** Added `core/application/gsc_csv_importer.py`, REST endpoints (`POST /api/v1/projects/{tenant_slug}/gsc/import-csv` & `GET /imports`), bilingual Web UI modal & viewer (`Import GSC CSV / ZIP`), CLI (`serptect gsc import|stats`), and MCP tool (`get_gsc_csv_imports`). Supports full Google Search Console `.zip` bundles and localized English/Persian CSV headers.
+- **AI Agent & Custom Skills Onboarding:** Added `serptect mcp-config --client claude-code|antigravity|claude-desktop|cursor|json --skills-dir <path>`, `serptect skills list|init`, and [docs/AI_AGENTS.md](docs/AI_AGENTS.md).
 - **One-Line Live Audit CLI (`serptect`):** Registered console script entrypoint in `pyproject.toml` with `serptect audit <url> --geo --html report.html --json report.json`, `serptect demo`, `serptect web`, `serptect mcp`, and `serptect version`.
 - **Standalone Offline HTML Audit Report:** Zero-CDN single-file HTML report covering HTTP status, meta tags, title/meta pixel widths, heading hierarchy, canonical status, internal/external links, JSON-LD/OpenGraph/microdata, `llms.txt`, and AI bot access across 27 crawlers.
 - **Modular Packaging:** Optional dependency extras (`[crawler]`, `[browser]`, `[analytics]`, `[pdf]`, `[dev]`, `[all]`) in `pyproject.toml` so users can install the core CLI/API cleanly without native `weasyprint` or Chromium dependencies.

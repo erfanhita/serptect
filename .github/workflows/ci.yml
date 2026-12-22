@@ -27,7 +27,8 @@ jobs:
       - name: Install system deps for optional PDF/XML checks
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libgdk-pixbuf2.0-0 libcairo2
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libcairo2 libffi-dev
+          sudo apt-get install -y --no-install-recommends libgdk-pixbuf-2.0-0 || sudo apt-get install -y --no-install-recommends libgdk-pixbuf-xlib-2.0-0 || true
 
       - name: Install dependencies
         run: |

@@ -234,6 +234,21 @@
       syncBtn.addEventListener("click", () => syncGscLive(true));
     }
 
+    // Import GSC CSV / ZIP button & modal handlers
+    const importBtn = document.getElementById("gscImportCsvBtn");
+    const submitImportBtn = document.getElementById("gscImportSubmitBtn");
+    if (importBtn) {
+      importBtn.addEventListener("click", () => {
+        const statusEl = document.getElementById("gscImportStatus");
+        if (statusEl) statusEl.textContent = "";
+        const m = document.getElementById("gscImportModal");
+        if (m) m.classList.add("active");
+      });
+    }
+    if (submitImportBtn) {
+      submitImportBtn.addEventListener("click", handleGscCsvUpload);
+    }
+
     // Delegated Explorer drilldown (XSS & quote-safe)
     const stage = document.getElementById("gscContentStage");
     if (stage) {
@@ -724,11 +739,14 @@
     const body = document.getElementById("gscContentStage");
     if (!t) {
       resetGscState();
+      const impStage = document.getElementById("gscImportedStage");
+      if (impStage) impStage.innerHTML = "";
       if (body) {
         body.innerHTML = `<div class="panel gsc-state-panel"><h3>${tx("No active project selected", "پروژه فعالی انتخاب نشده است")}</h3><p>${tx("Create or select a project to inspect Search Console analytics.", "برای مشاهده تحلیل سرچ کنسول، یک پروژه ایجاد یا انتخاب کنید.")}</p></div>`;
       }
       return;
     }
+    loadGscImportedPanel();
     if (GscState.lastTenant !== t) {
       GscState.lastTenant = t;
       GscState.cachedPayloads = {};
@@ -2058,11 +2076,152 @@
     }
   }
 
+  async function loadGscImportedPanel(dimTypeOverride, searchText) {
+    const stage = document.getElementById("gscImportedStage");
+    const t = window.State && window.State.activeTenant;
+    if (!stage || !t) {
+      if (stage) stage.innerHTML = "";
+      return;
+    }
+    try {
+      const params = new URLSearchParams();
+      if (dimTypeOverride) params.set("dim_type", dimTypeOverride);
+      if (searchText) params.set("search", searchText);
+      params.set("limit", "100");
+      const res = await fetch(`/api/v1/projects/${encodeURIComponent(t)}/gsc/imports?${params.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status !== "SUCCESS" || !(data.datasets || []).length) {
+        stage.innerHTML = `
+          <div class="card" style="padding:14px 16px; border:1px dashed var(--border-color); background:var(--bg-subtle);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <strong>${tx("No Google Search Console CSV imported yet", "هنوز فایل CSV سرچ کنسول وارد نشده")}</strong>
+                <div style="font-size:0.84rem; color:var(--text-secondary);">
+                  ${tx(
+                    "Export your CSV or ZIP from Search Console (Performance → Export → Download CSV) and import it here — no OAuth or API key needed.",
+                    "خروجی CSV یا ZIP را از سرچ کنسول دانلود کرده و اینجا وارد کنید — بدون نیاز به تنظیم OAuth یا کلید API."
+                  )}
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="gscInlineImportTrigger">${tx("Import CSV / ZIP", "وارد کردن CSV / ZIP")}</button>
+            </div>
+          </div>`;
+        const inlineBtn = document.getElementById("gscInlineImportTrigger");
+        if (inlineBtn) inlineBtn.addEventListener("click", () => {
+          const m = document.getElementById("gscImportModal");
+          if (m) m.classList.add("active");
+        });
+        return;
+      }
+
+      const activeType = data.active_dim_type;
+      const activeDs = (data.datasets || []).find((d) => d.dim_type === activeType) || data.datasets[0];
+      const pctSym = isFa() ? "٪" : "%";
+      const tabsHtml = data.datasets
+        .map((d) => `<button type="button" class="pill-filter ${d.dim_type === activeType ? "active" : ""}" data-gsc-imp-tab="${esc(d.dim_type)}">${esc(d.dim_type)} (${d.row_count})</button>`)
+        .join("");
+      const rowsHtml = (data.rows || [])
+        .map(
+          (r) => `
+          <tr>
+            <td><bdi dir="auto">${esc(r.dim_key)}</bdi></td>
+            <td class="gsc-num">${Number(r.clicks || 0).toLocaleString()}</td>
+            <td class="gsc-num">${Number(r.impressions || 0).toLocaleString()}</td>
+            <td class="gsc-num">${Number(r.ctr || 0).toFixed(2)}${pctSym}</td>
+            <td class="gsc-num">${Number(r.position || 0).toFixed(1)}</td>
+          </tr>`
+        )
+        .join("") || `<tr><td colspan="5" style="text-align:center;">${tx("No rows match your filter.", "ردیفی یافت نشد.")}</td></tr>`;
+
+      stage.innerHTML = `
+        <div class="card" style="padding:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <div>
+              <strong>${tx("Imported Search Console Data", "آمار واردشده از سرچ کنسول")}</strong>
+              <span class="provenance-tag measured" style="margin-inline-start:8px;">FIRST_PARTY_MEASURED</span>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">${tabsHtml}</div>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:12px;">
+            <div class="stat-card"><div class="stat-label">${tx("Total Clicks", "کل کلیک")}</div><div class="stat-value">${Number(activeDs.total_clicks || 0).toLocaleString()}</div></div>
+            <div class="stat-card"><div class="stat-label">${tx("Impressions", "نمایش")}</div><div class="stat-value">${Number(activeDs.total_impressions || 0).toLocaleString()}</div></div>
+            <div class="stat-card"><div class="stat-label">${tx("Avg CTR", "میانگین CTR")}</div><div class="stat-value">${Number(activeDs.avg_ctr || 0).toFixed(2)}${pctSym}</div></div>
+            <div class="stat-card"><div class="stat-label">${tx("Avg Position", "میانگین جایگاه")}</div><div class="stat-value">${Number(activeDs.avg_position || 0).toFixed(1)}</div></div>
+          </div>
+          <div class="table-wrap" style="max-height:360px; overflow:auto;">
+            <table class="data-table">
+              <thead><tr>
+                <th>${esc(activeType)}</th>
+                <th>${tx("Clicks", "کلیک")}</th>
+                <th>${tx("Impressions", "نمایش")}</th>
+                <th>${tx("CTR", "CTR")}</th>
+                <th>${tx("Position", "جایگاه")}</th>
+              </tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>`;
+
+      stage.querySelectorAll("[data-gsc-imp-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => loadGscImportedPanel(btn.dataset.gscImpTab, ""));
+      });
+    } catch (err) {
+      // Non-fatal fallback
+    }
+  }
+  window.loadGscImportedPanel = loadGscImportedPanel;
+
+  async function handleGscCsvUpload() {
+    const t = window.State && window.State.activeTenant;
+    const fileInput = document.getElementById("gscImportFileInput");
+    const typeSelect = document.getElementById("gscImportTypeSelect");
+    const statusEl = document.getElementById("gscImportStatus");
+    if (!t) {
+      if (statusEl) statusEl.textContent = tx("Select or create a project first.", "ابتدا یک پروژه انتخاب کنید.");
+      return;
+    }
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    if (!file) {
+      if (statusEl) statusEl.textContent = tx("Please choose a .csv or .zip file.", "لطفاً یک فایل CSV یا ZIP انتخاب کنید.");
+      return;
+    }
+    if (statusEl) statusEl.textContent = tx("Importing...", "در حال وارد کردن...");
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const resultStr = String(reader.result || "");
+        const b64 = resultStr.includes(",") ? resultStr.split(",")[1] : resultStr;
+        const payload = {
+          filename: file.name,
+          content_base64: b64,
+          data_type: (typeSelect && typeSelect.value) || null,
+        };
+        const res = await fetch(`/api/v1/projects/${encodeURIComponent(t)}/gsc/import-csv`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Import failed");
+        if (statusEl) statusEl.textContent = tx(`Imported ${data.imported_count} dataset(s).`, `${data.imported_count} مجموعه داده با موفقیت وارد شد.`);
+        if (window.showToast) window.showToast(tx("Search Console data imported!", "داده‌های سرچ کنسول وارد شد!"), "success");
+        const m = document.getElementById("gscImportModal");
+        if (m) m.classList.remove("active");
+        loadGscImportedPanel();
+      } catch (err) {
+        if (statusEl) statusEl.textContent = String(err.message || err);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   if (window.SerpTectI18n && typeof window.SerpTectI18n.onLangChange === "function") {
     window.SerpTectI18n.onLangChange(() => {
       if (GscState.lastHeaderData) setStatusHeader(GscState.lastHeaderData);
       if (window.State && window.State.activeTab === "search_console") {
         syncGscNavActiveState(true);
+        loadGscImportedPanel();
         loadGscCurrentSub();
       }
     });
