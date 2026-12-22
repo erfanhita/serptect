@@ -52,6 +52,12 @@
     setText("btnImportKeywordsCsv", "Import Keywords CSV", "وارد کردن CSV کلمات");
     setText("auditToolkitTabBtn", "Speed · Disavow · Monitor", "سرعت · دیساو · پایش");
     setText("gscImportCsvBtn", "Import GSC CSV / ZIP", "وارد کردن CSV / ZIP سرچ کنسول");
+    setText("btnGithubStarLabel", "Star on GitHub", "استار در گیت‌هاب");
+    const starBtn = document.getElementById("btnGithubStar");
+    if (starBtn) {
+      starBtn.title = tx("Star SerpTect on GitHub", "دادن استار به سرپتکت در گیت‌هاب");
+      starBtn.setAttribute("aria-label", starBtn.title);
+    }
   }
 
   // =========================================================================

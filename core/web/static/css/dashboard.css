@@ -4402,3 +4402,44 @@ html[lang="fa"] .subtab-btn {
     max-width: 190px;
   }
 }
+
+/* Header GitHub Star button (DESIGN.md Operate mode — subtle, crisp, visible) */
+.github-star-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.github-star-btn svg {
+  color: var(--accent-amber, #B45309);
+  flex-shrink: 0;
+}
+
+.github-star-btn:hover {
+  border-color: var(--accent-amber, #B45309);
+  background: var(--bg-subtle);
+}
+
+.github-star-btn:hover svg {
+  fill: currentColor;
+}
+
+@media (max-width: 900px) {
+  .github-star-btn {
+    padding: 0 9px;
+  }
+  .github-star-label {
+    display: none;
+  }
+}
