@@ -951,11 +951,12 @@ async function loadProjects() {
           <td>${getBadgeHtml(t.status || "ACTIVE")}</td>
           <td>${escapeHtml(proj.current_stage || "ONBOARDING")}</td>
           <td>${formatDate(t.created_at)}</td>
-          <td>
+          <td style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             ${isCur
               ? `<span class="badge-status active">${escapeHtml(_tx("Active Project", "پروژه فعال"))}</span>`
               : `<button class="btn btn-secondary btn-sm" onclick="setActiveProject('${escapeHtml(t.slug)}')">${escapeHtml(_tx("Set Active", "انتخاب به عنوان پروژه فعال"))}</button>`
             }
+            <button class="btn btn-secondary btn-sm" style="color:var(--accent-red, #b91c1c);" onclick="deleteProjectConfirm('${escapeHtml(t.slug)}')">${escapeHtml(t.slug === "seo_demo_001" ? _tx("Delete Demo", "حذف دمو") : _tx("Delete", "حذف"))}</button>
           </td>
         </tr>
       `;
@@ -969,14 +970,55 @@ window.setActiveProject = function(slug) {
   activateTenant(slug, { reloadView: true, notify: true });
 };
 
+window.deleteProjectConfirm = async function(slug) {
+  const isDemo = slug === "seo_demo_001";
+  const msg = isDemo
+    ? _tx("Delete the demo project (seo_demo_001) and its local files?", "آیا پروژه دمو (seo_demo_001) و فایل‌های محلی آن حذف شود؟")
+    : _tx(`Permanently delete project '${slug}' and its isolated local database/files?`, `آیا پروژه «${slug}» و دیتابیس/فایل‌های محلی آن برای همیشه حذف شود؟`);
+  if (!window.confirm(msg)) return;
+  try {
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(slug)}?delete_files=true`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.detail || _tx("Failed to delete project.", "خطا در حذف پروژه."), "error");
+      return;
+    }
+    showToast(_tx(`Project '${slug}' deleted.`, `پروژه «${slug}» حذف شد.`));
+    if (State.activeTenant === slug) {
+      State.activeTenant = "";
+      localStorage.setItem("serptect_active_tenant", "");
+    }
+    await fetchTenants();
+    await loadProjectsList();
+    if (typeof loadDashboard === "function") loadDashboard();
+  } catch (err) {
+    showToast(_tx("Network error while deleting project.", "خطای شبکه در حذف پروژه."), "error");
+  }
+};
+
 async function submitNewProject() {
-  const slug = document.getElementById("npSlug").value.trim();
+  let slug = document.getElementById("npSlug").value.trim().toLowerCase();
   const brand = document.getElementById("npBrand").value.trim();
-  const domain = document.getElementById("npDomain").value.trim();
+  let domain = document.getElementById("npDomain").value.trim();
   const name = document.getElementById("npName").value.trim();
 
-  if (!slug || !brand || !domain) {
-    showToast(_tx("Please fill in project slug, brand name, and primary domain.", "لطفاً شناسه، نام برند و دامنه را تکمیل کنید."), "error");
+  if (!brand || !domain) {
+    showToast(_tx("Please fill in brand name and primary domain.", "لطفاً نام برند و دامنه اصلی را وارد کنید."), "error");
+    return;
+  }
+  if (!/^https?:\/\//i.test(domain)) {
+    domain = "https://" + domain;
+  }
+  if (!slug) {
+    try {
+      const host = new URL(domain).hostname.replace(/^www\./i, "");
+      slug = host.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").toLowerCase();
+    } catch {
+      slug = brand.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").toLowerCase();
+    }
+  }
+  if (!slug) {
+    showToast(_tx("Please enter a lowercase ASCII slug (e.g. my_site).", "لطفاً یک شناسه انگلیسی مثل my_site وارد کنید."), "error");
     return;
   }
 
@@ -984,7 +1026,7 @@ async function submitNewProject() {
     const res = await fetch("/api/v1/projects", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slug, brand_name_fa: brand, primary_domain: domain, project_name: name })
+      body: JSON.stringify({ slug, brand_name_local: brand, brand_name_fa: brand, primary_domain: domain, project_name: name })
     });
     const data = await res.json();
     if (res.ok) {

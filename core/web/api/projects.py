@@ -142,3 +142,23 @@ def create_project(req: CreateProjectRequest):
         "tenant": tenant,
         "project": project
     }
+
+
+@router.delete("/{tenant_slug}")
+def delete_project(tenant_slug: str, delete_files: bool = Query(True, description="Also remove isolated tenants/<slug>/ folder")):
+    """Deletes a project/tenant (including the seo_demo_001 starter demo) cleanly."""
+    t_uc = TenantUseCases()
+    try:
+        res = t_uc.delete_tenant(tenant_slug, delete_files=delete_files)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if res.get("status") == "NOT_FOUND":
+        raise HTTPException(status_code=404, detail=f"Tenant '{tenant_slug}' not found.")
+
+    return {
+        "status": "SUCCESS",
+        "message": f"Project '{res['slug']}' deleted.",
+        "slug": res["slug"],
+        "files_deleted": res.get("files_deleted", False),
+    }

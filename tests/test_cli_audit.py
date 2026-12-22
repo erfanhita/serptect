@@ -88,3 +88,29 @@ def test_create_project_request_accepts_brand_name_local():
     )
     assert req.brand_name_local == "Acme Corp"
     assert req.brand_name_fa is None
+
+
+def test_delete_tenant_safety_and_cleanup(tmp_path):
+    import json
+    from core.application.tenant_use_cases import TenantUseCases
+    from core.db.connection import init_database
+
+    init_database(tmp_path)
+    t_uc = TenantUseCases(workspace_root=tmp_path)
+    t_uc.create_tenant(slug="seo_demo_001", brand_name_fa="DemoTech", primary_domain="https://demo.example.org")
+    reg_file = tmp_path / "data" / "projects_registry.json"
+    reg_file.write_text(json.dumps({"seo_demo_001": {"brand_name_fa": "DemoTech"}}), encoding="utf-8")
+
+    # Refuse protected template and traversal attempts
+    with pytest.raises(ValueError):
+        t_uc.delete_tenant("_template")
+    with pytest.raises(ValueError):
+        t_uc.delete_tenant("../escape")
+
+    res = t_uc.delete_tenant("seo_demo_001", delete_files=True)
+    assert res["status"] == "DELETED"
+    assert res["files_deleted"] is True
+    assert t_uc.get_tenant("seo_demo_001") is None
+    assert not (tmp_path / "tenants" / "seo_demo_001").exists()
+    assert "seo_demo_001" not in json.loads(reg_file.read_text(encoding="utf-8"))
+

@@ -531,6 +531,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_demo = sub.add_parser("demo", help="Initialize and run the isolated demo project (seo_demo_001)")
     p_demo.add_argument("--force", action="store_true", help="Force rerun ignoring checkpoints")
 
+    # delete
+    p_del = sub.add_parser("delete", help="Delete a project/tenant (e.g. seo_demo_001) and its local files")
+    p_del.add_argument("slug", help="Tenant slug to delete")
+    p_del.add_argument("--keep-files", action="store_true", help="Remove from DB only, keep tenants/<slug>/ directory")
+    p_del.add_argument("--yes", action="store_true", help="Skip interactive confirmation prompt")
+
     # web
     p_web = sub.add_parser("web", help="Launch the bilingual EN/FA FastAPI Web UI")
     p_web.add_argument("--host", default="127.0.0.1", help="Bind IP (default: 127.0.0.1)")
@@ -608,6 +614,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         from run_project import run_pipeline, setup_demo_tenant
         setup_demo_tenant("seo_demo_001")
         run_pipeline("seo_demo_001", mock=True, force=args.force)
+        return 0
+
+    if args.command == "delete":
+        from core.application.tenant_use_cases import TenantUseCases
+        slug = args.slug.strip().lower()
+        if not args.yes:
+            ans = input(f"Delete project '{slug}'? [y/N]: ").strip().lower()
+            if ans not in ("y", "yes"):
+                print("Cancelled.")
+                return 0
+        try:
+            res = TenantUseCases().delete_tenant(slug, delete_files=not args.keep_files)
+        except ValueError as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 1
+        if res["status"] == "NOT_FOUND":
+            print(f"[INFO] Tenant '{slug}' not found.")
+            return 1
+        print(f"[OK] Deleted '{slug}' (files_deleted={res['files_deleted']}).")
         return 0
 
     if args.command == "web":
