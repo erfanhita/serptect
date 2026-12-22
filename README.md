@@ -12,12 +12,13 @@
 [![Release](https://img.shields.io/badge/Release-v1.2.0-1E5631.svg)](CHANGELOG.md)
 [![MCP: 94 Tools](https://img.shields.io/badge/MCP-94_Tools-2563EB.svg)](#let-your-ai-agent-set-up--run-serptect-1-prompt)
 [![Web UI: EN / FA](https://img.shields.io/badge/Web_UI-FastAPI_EN%2FFA-009688.svg)](#english-dashboard-showcase)
+[![Support: USDT BEP20](https://img.shields.io/badge/Support-USDT_BEP20-26A17B.svg)](docs/SUPPORT.md)
 
 Stop paying annual per-seat fees for desktop crawlers or juggling 5 spreadsheets per site. Give your AI coding agent one prompt to connect SerpTect, or run a single CLI command to get an offline HTML audit, Search Console stats, keyword CSV clustering, backlink disavow screening, speed diagnostics, and GEO bot checks.
 
 If SerpTect saves you an hour of audit work or finds a hidden SEO bug, please **give it a Star** so more developers and SEOs discover it.
 
-[1-Prompt AI Setup](#let-your-ai-agent-set-up--run-serptect-1-prompt) · [Screenshots](#english-dashboard-showcase) · [Manual Quick Start](#manual-quick-start-30-seconds) · [Comparison](#serptect-vs-paid-crawlers) · [Product Page](https://erfanhita.com/projects/serptect/)
+[1-Prompt AI Setup](#let-your-ai-agent-set-up--run-serptect-1-prompt) · [Screenshots](#english-dashboard-showcase) · [Manual Quick Start](#manual-quick-start-30-seconds) · [Comparison](#serptect-vs-paid-crawlers) · [Product Page](https://erfanhita.com/projects/serptect/) · [Support (USDT)](docs/SUPPORT.md)
 
 </div>
 
