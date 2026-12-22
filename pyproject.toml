@@ -9,7 +9,7 @@ description = "SerpTect — Multi-Tenant Technical SEO, Keyword Intelligence, an
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
-authors = [{ name = "Erfan Hita", url = "https://erfanhita.com/" }]
+authors = [{ name = "Erfan Hita" }]
 keywords = [
     "seo",
     "technical-seo",
