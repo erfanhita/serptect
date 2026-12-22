@@ -269,6 +269,31 @@ def setup_demo_tenant(slug: str = "seo_demo_001") -> Path:
     # 4. Inject synthetic mock pages into crawler fixtures in memory
     MOCK_HTML_PAGES.update(DEMO_001_MOCK_PAGES)
 
+    # 5. Register demo tenant in local SQLite DB so it appears immediately in the Web UI
+    try:
+        from core.db import init_database
+        from core.db.connection import _is_test_environment
+        from core.db.repository import TenantRepository, ProjectRepository
+        if not _is_test_environment():
+            init_database(WORKSPACE_ROOT)
+            TenantRepository(workspace_root=WORKSPACE_ROOT).create(
+                slug=slug,
+                brand_name_fa="DemoTech Store",
+                primary_domain="https://demo-store.example.com",
+                status="ACTIVE",
+                profile={"business_category": "ecommerce", "is_demo": True, "is_test_fixture": False},
+            )
+            ProjectRepository(workspace_root=WORKSPACE_ROOT).create_or_update(
+                project_id="prj_demo_001",
+                tenant_slug=slug,
+                name="DemoTech Store (Demo)",
+                status="ACTIVE",
+                current_stage="DEMO_READY",
+                metadata={"primary_domain": "https://demo-store.example.com", "is_demo": True},
+            )
+    except Exception as exc:
+        print(f"     [Notice] Skipped Web UI DB registration: {exc}")
+
     print(f"[OK] Demonstration tenant '{slug}' initialized successfully:")
     print(f"     Brief:    {brief_file}")
     print(f"     Sitemap:  {sitemap_file}")

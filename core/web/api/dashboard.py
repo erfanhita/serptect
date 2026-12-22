@@ -13,7 +13,6 @@ router = APIRouter(prefix="/api/v1/dashboard", tags=["Dashboard"])
 
 NON_PRODUCTION_SLUGS = {
     "hypothetical_shop",
-    "seo_demo_001",
     "temp_tenant_iso_a",
     "temp_tenant_iso_b"
 }

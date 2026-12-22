@@ -1,7 +1,7 @@
 """
-SerpTect — Shared Browser Tools Registry & Advisor
-Documents operational status, access mechanisms, export protocols,
-and governance limits for the 12 shared tools available via shared-tools.example.com.
+SerpTect — Third-Party SEO & Content Tools Registry
+Documents CSV export workflows, API availability, and recommended integration
+patterns for common SEO, design, and research tools.
 """
 
 from typing import Dict, Any, List, Optional
@@ -28,10 +28,10 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
     "semrush": SharedToolInfo(
         service_id="semrush",
         display_name="Semrush",
-        platform_url="https://shared-tools.example.com/page/Semrush",
+        platform_url="https://www.semrush.com/",
         priority="A",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Keyword Magic Tool (Web UI)",
             "Domain Overview & Competitor Organic Research",
@@ -41,21 +41,20 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         connection_method="MANUAL_CSV_EXPORT_OR_BROWSER_UI",
         automation_level="SEMI_AUTOMATED_EXPORT",
         limitations=[
-            "No programmatic REST API access (requires direct enterprise API subscription)",
-            "Shared account query limits and hourly request caps",
-            "Anti-debugging scripts in extension block DevTools inspection",
-            "Cloudflare bot protection prevents direct python/curl requests"
+            "No programmatic REST API access without an API subscription",
+            "Subject to plan query limits and hourly request caps",
+            "Bot protection prevents direct unauthenticated scraping"
         ],
-        evidence="TOOLS/ab.js explicitly targets /semrush.com/; TOOLS/iran.js injects session cookies; HTTP request to page redirects to /login (aMember Pro)",
+        evidence="Standard web CSV export workflow supported by UserCSVProvider",
         recommended_integration="User exports CSV from Keyword Magic Tool -> imported via UserCSVProvider into tenant/data/keywords_seed.csv"
     ),
     "kwfinder": SharedToolInfo(
         service_id="kwfinder",
         display_name="KWFinder (Mangools)",
-        platform_url="https://shared-tools.example.com/page/Kwfinder",
+        platform_url="https://app.mangools.com/kwfinder/",
         priority="A",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Keyword Difficulty Calculation",
             "Search Volume & Historical Trend (Web UI)",
@@ -65,20 +64,20 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         connection_method="MANUAL_CSV_EXPORT_OR_BROWSER_UI",
         automation_level="SEMI_AUTOMATED_EXPORT",
         limitations=[
-            "No direct API credentials provided in group-buy package",
-            "Mangools daily search quota shared across all users on platform",
-            "Limited Persian/Iran volume accuracy in Mangools native database"
+            "No direct API credentials required when using CSV exports",
+            "Subject to Mangools plan daily lookup quotas",
+            "Verify regional volume accuracy against first-party GSC data"
         ],
-        evidence="TOOLS/cc.js contains specific regex checking /mangools.com/ and hides logout/account buttons",
+        evidence="Standard CSV export workflow supported by UserCSVProvider",
         recommended_integration="Import Mangools CSV exports via UserCSVProvider"
     ),
     "ubersuggest": SharedToolInfo(
         service_id="ubersuggest",
         display_name="Ubersuggest",
-        platform_url="https://shared-tools.example.com/page/Ubersuggest",
+        platform_url="https://neilpatel.com/ubersuggest/",
         priority="A",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Keyword Ideas & Suggestions",
             "Content Ideas & Top Pages",
@@ -88,20 +87,20 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         connection_method="MANUAL_CSV_EXPORT_OR_BROWSER_UI",
         automation_level="SEMI_AUTOMATED_EXPORT",
         limitations=[
-            "No backend API key available",
-            "Daily search limits on shared NeilPatel account",
-            "Web UI updates frequently, making DOM scraping fragile"
+            "No public backend API key",
+            "Subject to daily search limits per account plan",
+            "Web UI changes frequently, so CSV import is preferred over scraping"
         ],
-        evidence="TOOLS/ab.js targets /ubersuggest.com/ and /app.neilpatel.com/",
+        evidence="Standard web CSV export workflow",
         recommended_integration="Import exported Ubersuggest CSV files into pipeline"
     ),
     "answerthepublic": SharedToolInfo(
         service_id="answerthepublic",
         display_name="AnswerThePublic",
-        platform_url="https://shared-tools.example.com/page/answerthepublic",
+        platform_url="https://answerthepublic.com/",
         priority="A",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Question Extraction (who, where, how, why)",
             "Preposition & Comparison Query Mining",
@@ -112,19 +111,19 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         automation_level="SEMI_AUTOMATED_EXPORT",
         limitations=[
             "No public REST API without paid Pro API plan",
-            "Shared search quota per day",
+            "Subject to daily lookup quotas per plan",
             "Primarily useful for informational intent mining, not volume metrics"
         ],
-        evidence="Extension injects watermark on AnswerThePublic tabs; redirects to login when accessed directly",
+        evidence="Standard CSV export workflow for informational query mining",
         recommended_integration="Import question lists as informational keyword seeds for WF-08 clustering"
     ),
     "seoptimer": SharedToolInfo(
         service_id="seoptimer",
         display_name="SEOptimer",
-        platform_url="https://shared-tools.example.com/page/seoptimer",
+        platform_url="https://www.seoptimer.com/",
         priority="A",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "On-page Technical Audit Summary (Web UI)",
             "Usability & Mobile Performance Check",
@@ -133,20 +132,20 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         connection_method="WEB_UI_REPORT_DOWNLOAD",
         automation_level="MANUAL_WEB_ASSISTED",
         limitations=[
-            "No API access",
+            "No public free API access",
             "Audit results are external third-party crawls, not server-side measurements",
             "Subject to daily audit report limits"
         ],
-        evidence="Included in shared-tools product catalog; requires browser session",
+        evidence="Secondary external benchmark; SerpTect provides direct local crawling",
         recommended_integration="Use as secondary benchmark alongside internal ControlledCrawler"
     ),
     "grammarly": SharedToolInfo(
         service_id="grammarly",
         display_name="Grammarly",
-        platform_url="https://shared-tools.example.com/page/Grammarly",
+        platform_url="https://www.grammarly.com/",
         priority="B",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "English Grammar & Tone Correction",
             "Clarity & Plagiarism Check (English Content)"
@@ -154,20 +153,20 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         connection_method="BROWSER_EXTENSION_OR_WEB_EDITOR",
         automation_level="MANUAL_WEB_ASSISTED",
         limitations=[
-            "Irrelevant for Persian SEO content",
-            "No developer API key provided",
-            "Text must be pasted into Grammarly web editor"
+            "Focused primarily on English content",
+            "No direct API integration configured",
+            "Manual copy-edit workflow via web editor"
         ],
-        evidence="TOOLS/ab.js targets /grammarly.com/",
+        evidence="Optional third-party editorial tool",
         recommended_integration="Used only in English multi-language expansion modules (optional)"
     ),
     "canva": SharedToolInfo(
         service_id="canva",
         display_name="Canva",
-        platform_url="https://shared-tools.example.com/page/Canva",
+        platform_url="https://www.canva.com/",
         priority="B",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Blog Banner & Infographic Design",
             "Social Media Thumbnail Creation",
@@ -177,18 +176,18 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         automation_level="MANUAL_WEB_ASSISTED",
         limitations=[
             "No design generation API without Canva Enterprise Partner API",
-            "Shared workspace carries copyright / brand asset leakage risks if unpartitioned"
+            "Manual asset export workflow"
         ],
-        evidence="TOOLS/ab.js and cc.js target /canva.com/; hide billing/logout buttons",
+        evidence="Optional external visual design tool",
         recommended_integration="Manual asset production for blog content briefs"
     ),
     "vecteezy": SharedToolInfo(
         service_id="vecteezy",
         display_name="Vecteezy",
-        platform_url="https://shared-tools.example.com/page/Vecteezy",
+        platform_url="https://www.vecteezy.com/",
         priority="B",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Stock Vector & Illustration Search",
             "Commercial Asset License Download"
@@ -196,19 +195,19 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         connection_method="WEB_UI_DOWNLOAD",
         automation_level="MANUAL_WEB_ASSISTED",
         limitations=[
-            "Daily download limits on shared account",
+            "Subject to plan download limits",
             "Attribution / license compliance must be verified per asset"
         ],
-        evidence="Accessible through platform catalog; no programmatic API",
+        evidence="Optional stock media catalog; no programmatic API configured",
         recommended_integration="Manual asset acquisition for content production"
     ),
     "linkedin": SharedToolInfo(
         service_id="linkedin",
         display_name="LinkedIn",
-        platform_url="https://shared-tools.example.com/page/Linkedin",
+        platform_url="https://www.linkedin.com/",
         priority="B",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "B2B Market & Competitor Research",
             "Industry Influencer / Topic Exploration"
@@ -220,16 +219,16 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
             "Automated scraping violates LinkedIn ToS and risks account ban",
             "Private profile extraction is strictly prohibited"
         ],
-        evidence="Platform provides shared browser session; no enterprise scraping API",
+        evidence="Manual qualitative B2B research only; no automated scraping",
         recommended_integration="Manual qualitative B2B audience research"
     ),
     "scribd": SharedToolInfo(
         service_id="scribd",
         display_name="Scribd",
-        platform_url="https://shared-tools.example.com/page/scribd",
+        platform_url="https://www.scribd.com/",
         priority="C",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Access to SEO and Digital Marketing Books / Documents"
         ],
@@ -238,16 +237,16 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         limitations=[
             "Educational reference only; no API; copyright restrictions prevent mass downloading"
         ],
-        evidence="Platform session access via extension; document reader interface",
+        evidence="Optional reading and reference platform",
         recommended_integration="Internal team training and methodology research"
     ),
     "masterclass": SharedToolInfo(
         service_id="masterclass",
         display_name="MasterClass",
-        platform_url="https://shared-tools.example.com/page/masterclass",
+        platform_url="https://www.masterclass.com/",
         priority="C",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Brand Strategy & Business Communication Video Courses"
         ],
@@ -262,10 +261,10 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
     "skillshare": SharedToolInfo(
         service_id="skillshare",
         display_name="Skillshare",
-        platform_url="https://shared-tools.example.com/page/Skillshare",
+        platform_url="https://www.skillshare.com/",
         priority="C",
         access_status="BROWSER_SESSION_SUPPORTED",
-        authorized_session="SHARED_ACCOUNT_VIA_EXTENSION",
+        authorized_session="USER_OWNED_BROWSER_SESSION",
         usable_capabilities=[
             "Tutorials on Graphic Design, Copywriting & SEO"
         ],
@@ -274,7 +273,7 @@ SHARED_TOOLS_CATALOG: Dict[str, SharedToolInfo] = {
         limitations=[
             "Educational content only; no pipeline automation role"
         ],
-        evidence="TOOLS/ab.js targets /skillshare.com/",
+        evidence="Optional educational reference platform",
         recommended_integration="Internal learning only"
     )
 }

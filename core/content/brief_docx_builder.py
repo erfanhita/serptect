@@ -32,10 +32,9 @@ from core.content.docx_rtl_primitives import (
     _set_table_rtl_and_borders,
 )
 
-# Temporary owner preference (2026-12-03): omit the internal-linking table section from
-# exported writer Word (.docx) files for `devices` while keeping all internal_links intact
-# in brief JSON files so re-enabling it later is a single-line change (`set()`).
-TEMP_OMIT_INTERNAL_LINKS_DOCX_CATEGORIES = {"devices"}
+# Optional category slugs for which the internal-linking table is omitted from
+# exported writer Word (.docx) files; empty by default so all sections export cleanly.
+TEMP_OMIT_INTERNAL_LINKS_DOCX_CATEGORIES: set[str] = set()
 
 
 def _strip_urls_from_title_boundary(text: str) -> str:

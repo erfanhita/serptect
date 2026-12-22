@@ -1,0 +1,16 @@
+services:
+  serptect:
+    build: .
+    container_name: serptect
+    # Bind strictly to localhost on the host machine by default
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - SERPTECT_DEFAULT_LANG=${SERPTECT_DEFAULT_LANG:-en}
+      - SERPTECT_HOME=/app/workspace
+    volumes:
+      - serptect_workspace:/app/workspace
+    restart: unless-stopped
+
+volumes:
+  serptect_workspace:

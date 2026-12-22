@@ -15,6 +15,8 @@ from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from core.db import init_database
+from core.db.connection import _is_test_environment
+from core.db.migration import sync_registry_to_db
 
 # Import routers
 from core.web.api.dashboard import router as dashboard_router
@@ -39,9 +41,11 @@ from core.web.api.url_manager import router as url_manager_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Ensure database schema is verified on web startup."""
+    """Ensure database schema and CLI-registered tenants are synced on web startup."""
     try:
-        init_database()
+        if not _is_test_environment():
+            init_database()
+            sync_registry_to_db()
     except Exception:
         pass
     yield
@@ -50,14 +54,21 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="SerpTect — Web Management Panel",
     description="Engineering-grade SEO Management & Monitoring Dashboard",
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan
 )
 
-# Enable CORS for local client development
+# Restrict CORS to localhost by default; override via SERPTECT_CORS_ORIGINS (comma-separated)
+_cors_env = os.getenv("SERPTECT_CORS_ORIGINS", "").strip()
+_cors_origins = (
+    [o.strip() for o in _cors_env.split(",") if o.strip()]
+    if _cors_env
+    else ["http://127.0.0.1:8000", "http://localhost:8000", "http://127.0.0.1:8080", "http://localhost:8080"]
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
+    allow_origin_regex=None if _cors_env else r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

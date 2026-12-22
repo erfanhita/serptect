@@ -9,6 +9,93 @@ description = "SerpTect — Multi-Tenant Technical SEO, Keyword Intelligence, an
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
+authors = [{ name = "Erfan Hita", url = "https://erfanhita.com/" }]
+keywords = [
+    "seo",
+    "technical-seo",
+    "crawler",
+    "playwright",
+    "scrapy",
+    "fastapi",
+    "schema-org",
+    "geo",
+    "llms-txt",
+    "mcp",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = [
+    "mcp>=1.0.0",
+    "pyyaml>=6.0.0",
+    "pydantic>=2.10.0",
+    "requests>=2.30.0",
+    "PyJWT>=2.8.0",
+    "cryptography>=42.0.0",
+    "fastapi>=0.115.0,<0.136.0",
+    "uvicorn>=0.30.0",
+    "httpx>=0.27.0",
+    "parsel>=1.9.0",
+    "w3lib>=2.2.0",
+    "Protego>=0.3.0",
+    "extruct>=0.18.0",
+    "pyld>=3.3.0",
+    "beautifulsoup4>=4.12.0",
+    "pandas>=2.2.0",
+    "numpy>=1.26.0",
+    "rapidfuzz>=3.14.0",
+    "networkx>=3.4.0",
+    "openpyxl>=3.1.0",
+    "python-docx>=1.1.0",
+    "pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+crawler = [
+    "Scrapy>=2.12.0",
+    "trafilatura>=2.3.0",
+    "llms-txt>=0.0.7",
+    "advertools>=0.18.0",
+]
+browser = [
+    "playwright>=1.48.0",
+]
+analytics = [
+    "scikit-learn>=1.5.0",
+    "sparse-dot-topn>=1.2.0",
+    "bm25s>=0.3.0",
+]
+pdf = [
+    "weasyprint>=62.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "anyio>=4.0.0",
+]
+all = [
+    "serptect[crawler,browser,analytics,pdf,dev]",
+]
+
+[project.scripts]
+serptect = "core.cli:main"
+
+[project.urls]
+Homepage = "https://erfanhita.com/projects/serptect/"
+Repository = "https://github.com/erfanhita/serptect"
+Issues = "https://github.com/erfanhita/serptect/issues"
+Changelog = "https://github.com/erfanhita/serptect/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 include = ["core*"]

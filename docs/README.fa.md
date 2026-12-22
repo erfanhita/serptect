@@ -4,18 +4,21 @@
 
 # سرپتکت (SerpTect)
 
-**ابزار منبع‌باز بررسی سئو سایت و اتوماسیون سئو روی سیستم خودتان — کرال دوگانه HTML و مرورگر، نقشه ۲۱ ستونی معماری سایت، امتیازدهی GEO و پنل وب فارسی و انگلیسی.**
+**ابزار منبع‌باز پایتونی، سرور MCP و پنل وب فارسی/انگلیسی برای ممیزی سئو تکنیکال، مقایسه رندر جاوااسکریپت، معماری ۲۱ ستونی سایت و آمادگی هوش مصنوعی (GEO) — با اجرای کاملاً محلی روی سیستم خودتان.**
 
 [**English**](../README.md) · **فارسی (Persian)**
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-234E5E.svg)](../LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](../pyproject.toml)
-[![FastAPI Web UI](https://img.shields.io/badge/Web_UI-FastAPI_%28EN%2FFA%29-009688.svg)](#شروع-سریع-در-۳-قدم)
-[![Tests: 316 Passing](https://img.shields.io/badge/pytest-316_passed-1E5631.svg)](#اجرای-تست‌ها)
+[![CI](https://github.com/erfanhita/serptect/actions/workflows/ci.yml/badge.svg)](https://github.com/erfanhita/serptect/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/Release-v1.1.0-1E5631.svg)](../CHANGELOG.md)
+[![Web UI: FastAPI EN/FA](https://img.shields.io/badge/Web_UI-FastAPI_%28EN%2FFA%29-009688.svg)](#شروع-سریع-در-۳-قدم)
 
-جایگزین فایل‌های اکسل پراکنده و کرالرهای ابری پرهزینه. سرپتکت مستقیم روی کامپیوتر یا سرور خودتان اجرا می‌شود، صفحات سایت را هم در کد خام HTML (`Scrapy`) و هم خروجی رندرشده مرورگر (`Playwright`) مقایسه می‌کند، تداخل کلمات کلیدی را با نقشه ۲۱ ستونی از بین می‌برد و تمام گزارش‌ها را در یک پنل وب فارسی و انگلیسی تحویل می‌دهد.
+جایگزین فایل‌های اکسل پراکنده و کرالرهای ابری پرهزینه. در چند ثانیه با یک دستور یک‌خطی سایتتان را بررسی کنید، گزارش HTML مستقل بگیرید، با **Docker** پنل وب فارسی را بالا بیاورید یا سرپتکت را از طریق **MCP** مستقیم به Claude Desktop و Cursor وصل کنید.
 
-[شروع سریع در ۳ قدم](#شروع-سریع-در-۳-قدم) · [تصاویر پنل وب](#تصاویر-پنل-وب-دوزبانه) · [امکانات اصلی](#سرپتکت-چه-کارهایی-را-خودکار-می‌کند) · [صفحه محصول در سایت](https://erfanhita.com/fa/projects/serptect/)
+اگر سرپتکت در کار شما مفید بوده است، با ثبت یک **Star** به دیده‌شدن پروژه کمک کنید.
+
+[شروع سریع در ۳ قدم](#شروع-سریع-در-۳-قدم) · [اجرای با Docker](#اجرای-سریع-با-docker) · [اتصال MCP](#اتصال-به-هوش-مصنوعی-با-mcp) · [تصاویر پنل وب](#تصاویر-پنل-وب-دوزبانه) · [صفحه محصول در سایت](https://erfanhita.com/fa/projects/serptect/)
 
 </div>
 
@@ -23,18 +26,18 @@
 
 ## تصاویر پنل وب دوزبانه
 
-| نمای داشبورد فارسی (RTL) | نقشه ۲۱ ستونی معماری صفحات و کلمات کلیدی |
+| نمای داشبورد فارسی (RTL) | نقشه ۲۱ ستونی معماری صفحات و کلمات کلیدی (فارسی) |
 | :---: | :---: |
-| ![نمای داشبورد فارسی سرپتکت](./screenshots/serptect-fa-overview.webp) | ![ماتریس ۲۱ ستونی معماری صفحات سرپتکت](./screenshots/serptect-en-architecture.webp) |
+| ![نمای داشبورد فارسی سرپتکت](./screenshots/serptect-fa-overview.webp) | ![ماتریس ۲۱ ستونی معماری صفحات فارسی سرپتکت](./screenshots/serptect-fa-architecture.webp) |
 
 ---
 
 ## سرپتکت چه کارهایی را خودکار می‌کند؟
 
-1. **کشف خطاهای پنهان رندر (`View Source` در برابر `Playwright`)**  
+1. **ممیزی یک‌خطی و گزارش HTML مستقل (`serptect audit`)**  
+   بدون ساخت هیچ فایل کانفیگی، هر URL را برای وضعیت HTTP، ریدایرکت‌ها، عرض پیکسلی تایتل (`<= 580px`) و متادیسکریپشن (`<= 920px`)، کنونیکال، H1، لینک‌های داخلی/خارجی و تصاویر بدون alt بررسی می‌کند.
+2. **کشف خطاهای پنهان رندر (`View Source` در برابر `Playwright`)**  
    صفحاتی را که در مرورگر سالم دیده می‌شوند اما در HTML اولیه کنونیکال، H1 یا لینک‌های داخلی ندارند، سریع شناسایی می‌کند.
-2. **ممیزی فنی کامل در چند ثانیه**  
-   زنجیره‌های ریدایرکت ۳۰۱/۳۰۲، صفحات بدون لینک داخلی (`Orphan Pages`)، عرض پیکسلی تایتل (سقف `580px`) و متادیسکریپشن (سقف `920px`) را به‌صورت قطعی کنترل می‌کند.
 3. **نقشه ۲۱ ستونی معماری سایت بدون کنیبالیزیشن**  
    به‌جای لیست تخت کلمات کلیدی، برای هر صفحه والد، فرزند، شواهد SERP و وضعیت حفظ/ادغام/۳۰۱ را ثبت می‌کند تا دو صفحه هم‌موضوع با هم رقابت نکنند.
 4. **سنجش آمادگی هوش مصنوعی (`GEO` و `llms.txt`)**  
@@ -46,52 +49,99 @@
 
 ## شروع سریع در ۳ قدم
 
+<div dir="ltr">
+
 ```bash
-# ۱. دریافت مخزن و نصب کتابخانه‌های پایتون
+# 1. Clone and install lightweight core (no Chromium or WeasyPrint needed to start)
 git clone https://github.com/erfanhita/serptect.git
 cd serptect
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
 pip install -e .
-cp .env.example .env
 
-# ۲. اجرای پروژه نمونه ایزوله برای آزمایش سریع
-python run_project.py --demo
+# 2. One-line live audit with standalone HTML & JSON reports
+serptect audit https://erfanhita.com/ --geo --html report.html --json report.json
 
-# ۳. بالا آوردن پنل وب فارسی روی سیستم خودتان
-python run_web.py --lang fa --host 127.0.0.1 --port 8000
+# 3. Run the isolated demo project and launch the Persian Web UI (bound to 127.0.0.1)
+serptect demo
+serptect web --lang fa --host 127.0.0.1 --port 8000
 ```
 
-*(برای مقایسه رندر جاوااسکریپت با Playwright یک بار دستور `playwright install chromium` را اجرا کنید.)*
+</div>
+
+پس از باز کردن `http://127.0.0.1:8000`، پروژه نمونه **`DemoTech Store (seo_demo_001)`** بلافاصله در داشبورد نمایش داده می‌شود.
+
+*(برای مقایسه رندر جاوااسکریپت با Playwright، اکستنشن‌های اختیاری را نصب کنید: `pip install -e ".[crawler,browser,analytics]"` و سپس `playwright install chromium`.)*
+
+---
+
+## اجرای سریع با Docker
+
+<div dir="ltr">
+
+```bash
+SERPTECT_DEFAULT_LANG=fa docker compose up --build
+```
+
+</div>
+
+پنل وب فارسی با پروژه نمونه آماده روی `http://127.0.0.1:8000` بالا می‌آید.
+
+---
+
+## اتصال به هوش مصنوعی با MCP
+
+برای اتصال سرپتکت به **Claude Desktop**، **Cursor** یا **Antigravity**:
+
+<div dir="ltr">
+
+```json
+{
+  "mcpServers": {
+    "serptect": {
+      "command": "/path/to/serptect/.venv/bin/serptect",
+      "args": ["mcp"],
+      "env": {
+        "SERPTECT_HOME": "/path/to/serptect"
+      }
+    }
+  }
+}
+```
+
+</div>
 
 ---
 
 ## اجرای تست‌ها
 
+<div dir="ltr">
+
 ```bash
-pytest
+pip install -e ".[dev]"
+pytest -q
 ```
 
-هسته موتور شامل **`226` ماژول پایتون**، **`91` مسیر FastAPI** و **`316` تست خودکار** است که روی دیتابیس‌های نمونه ایزوله اجرا می‌شوند. در مخزن عمومی هیچ داده خصوصی از سایت مشتریان یا اسکیل‌های شخصی منتشر نشده است.
+</div>
+
+هسته موتور شامل **`228` فایل پایتون** (**`164` ماژول داخل `core/`** و **`61` فایل تست**) و **`91` مسیر FastAPI** است که روی دیتابیس‌های نمونه ایزوله اجرا می‌شوند. در مخزن عمومی هیچ داده خصوصی از سایت مشتریان یا اسکیل‌های شخصی منتشر نشده است.
 
 ---
 
-## لایسنس و لینک‌ها
+## مشارکت، لایسنس و لینک‌ها
 
+- **راهنمای مشارکت:** [CONTRIBUTING.md](../CONTRIBUTING.md) · [تاریخچه تغییرات (CHANGELOG)](../CHANGELOG.md)
 - **لایسنس:** [Apache License 2.0](../LICENSE)
 - **توسعه‌دهنده:** [عرفان هیتا](https://erfanhita.com/fa/) · [صفحه محصول سرپتکت در سایت](https://erfanhita.com/fa/projects/serptect/) · [پروفایل گیت‌هاب](https://github.com/erfanhita)
 
 ---
 
-## حمایت از توسعه مستقل
-
-سرپتکت به‌صورت رایگان، منبع‌باز و بدون تبلیغات توسعه و نگهداری می‌شود. اگر این ابزار در کار شما مفید بوده است، می‌توانید به‌دلخواه با ارسال USDT از ادامه توسعه آن حمایت کنید.
-
 <details>
-<summary><strong>مشاهده آدرس و کد QR برای حمایت مالی با USDT (شبکه BEP20)</strong></summary>
+<summary><strong>حمایت اختیاری از توسعه مستقل (USDT · شبکه BEP20)</strong></summary>
 
 <br>
+
+سرپتکت به‌صورت رایگان، منبع‌باز و بدون تبلیغات توسعه و نگهداری می‌شود. اگر این ابزار در کار شما مفید بوده است، می‌توانید به‌دلخواه با ارسال USDT از ادامه توسعه آن حمایت کنید.
 
 | مشخصات | مقدار |
 | :--- | :--- |
@@ -99,7 +149,7 @@ pytest
 | **شبکه انتقال** | BNB Smart Chain |
 | **استاندارد شبکه** | `BEP20` |
 
-**آدرس کیف پول (برای کپی روی آیکون سمت راست کلیک کنید):**
+**آدرس کیف پول:**
 
 <div dir="ltr">
 

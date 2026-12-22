@@ -13,7 +13,6 @@ router = APIRouter(prefix="/api/v1/projects", tags=["Projects"])
 
 NON_PRODUCTION_SLUGS = {
     "hypothetical_shop",
-    "seo_demo_001",
     "temp_tenant_iso_a",
     "temp_tenant_iso_b"
 }
@@ -21,7 +20,8 @@ NON_PRODUCTION_SLUGS = {
 
 class CreateProjectRequest(BaseModel):
     slug: str = Field(..., description="Unique alphanumeric identifier (e.g. brand_name)")
-    brand_name_fa: str = Field(..., description="Brand display name")
+    brand_name_fa: Optional[str] = Field(None, description="Brand display name (legacy alias for brand_name_local)")
+    brand_name_local: Optional[str] = Field(None, description="Brand display name")
     primary_domain: str = Field(..., description="Canonical root domain (e.g. example.com)")
     project_name: Optional[str] = Field(None, description="Human readable project name")
     profile: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Business profile details")
@@ -110,20 +110,21 @@ def create_project(req: CreateProjectRequest):
     p_uc = ProjectUseCases()
 
     clean_slug = req.slug.lower().strip()
+    display_brand = (req.brand_name_local or req.brand_name_fa or clean_slug).strip()
     existing = t_uc.get_tenant(clean_slug)
     if existing:
         raise HTTPException(status_code=400, detail=f"Tenant slug '{clean_slug}' already exists.")
 
     tenant = t_uc.create_tenant(
         slug=clean_slug,
-        brand_name_fa=req.brand_name_fa,
+        brand_name_fa=display_brand,
         primary_domain=req.primary_domain,
         profile=req.profile or {},
         status="ACTIVE"
     )
 
     from core.db.repository import ProjectRepository
-    proj_name = req.project_name or f"SEO Project - {req.brand_name_fa}"
+    proj_name = req.project_name or f"SEO Project - {display_brand}"
     proj_repo = ProjectRepository()
     project = proj_repo.create_or_update(
         project_id=f"prj_{clean_slug}_001",

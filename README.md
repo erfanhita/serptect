@@ -2,20 +2,21 @@
 
 # SerpTect
 
-**Free, open-source Python tool for technical SEO audits, JavaScript rendering diffs, 21-field site architecture, and AI/GEO readiness — running locally on your machine with a bilingual EN/FA web dashboard.**
+**Free, open-source Python CLI, MCP server, and bilingual EN/FA web dashboard for technical SEO audits, JavaScript rendering diffs, 21-field site architecture, and AI/GEO readiness — running 100% locally on your machine.**
 
 **English** · [**فارسی (Persian)**](docs/README.fa.md)
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-234E5E.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
-[![FastAPI Web UI](https://img.shields.io/badge/Web_UI-FastAPI_%28EN%2FFA%29-009688.svg)](#3-launch-the-bilingual-web-ui)
-[![Tests: 316 Passing](https://img.shields.io/badge/pytest-316_passed-1E5631.svg)](#4-run-the-verification-suite)
+[![CI](https://github.com/erfanhita/serptect/actions/workflows/ci.yml/badge.svg)](https://github.com/erfanhita/serptect/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/Release-v1.1.0-1E5631.svg)](CHANGELOG.md)
+[![Web UI: FastAPI EN/FA](https://img.shields.io/badge/Web_UI-FastAPI_%28EN%2FFA%29-009688.svg)](#3-launch-the-bilingual-web-ui)
 
-Replace scattered spreadsheets and recurring cloud crawler fees. SerpTect crawls both raw server HTML (`Scrapy`) and real Chromium DOM (`Playwright`), maps every URL in a 21-field cannibalization-free architecture, scores JSON-LD / `llms.txt` / 27 AI bots, and isolates every website in its own local SQLite workspace across `226` Python modules and `91` FastAPI routes.
+Replace scattered spreadsheets and recurring cloud crawler fees. Run a **one-line SEO & GEO audit** in seconds, launch a local **Docker or FastAPI dashboard**, or connect SerpTect straight to **Claude Desktop, Cursor, or Antigravity via MCP**.
 
-If SerpTect helps your technical SEO workflow or crawler tooling, consider leaving a **Star**.
+If SerpTect saves you time or catches a hidden technical SEO bug, consider giving it a **Star** — it helps other developers and SEOs find the project.
 
-[Quick Start](#quick-start) · [UI Showcase](#bilingual-web-dashboard-showcase) · [Core Engines](#why-serptect-architecture--engines) · [FAQ](#frequently-asked-questions) · [Product Page](https://erfanhita.com/projects/serptect/)
+[One-Line Audit](#quick-start) · [MCP Setup](#mcp-server-claude-desktop--cursor--antigravity) · [Docker](#docker-one-command-launch) · [Comparison](#serptect-vs-traditional-crawlers) · [Product Page](https://erfanhita.com/projects/serptect/)
 
 </div>
 
@@ -35,29 +36,9 @@ Live top-bar switching also supports complete **Persian (RTL)** localization cle
 
 ---
 
-## Why SerpTect? Architecture & Engines
-
-| Capability | Typical Spreadsheet / SaaS Workflow | SerpTect Engine (`core/`) |
-| :--- | :--- | :--- |
-| **Dual-Layer Crawl Audits** | Raw HTML OR heavy browser only | SSRF-guarded **Scrapy** raw HTTP vs **Playwright** Chromium DOM diffing (`core/crawler/`) |
-| **GEO & AI Bot Readiness** | Manual spot checks | `SchemaGeoAnalyzer` checks `robots.txt` for **27 AI bots**, `/llms.txt` syntax, JSON-LD & OpenGraph |
-| **Page Architecture Mapping** | Flat keyword lists causing cannibalization | Deterministic **21-field parent/child hierarchy** (`KEEP`, `OPTIMIZE`, `SPLIT`, `MERGE`, `301`, `410`) |
-| **URL Migration Synthesis** | Error-prone regex sheets | Unifies WordPress sitemaps, Redirection rules & 16-month GSC history into Nginx/`.htaccess`/Next.js rules |
-| **Data Integrity & Isolation** | Unverified AI volume guesses & shared folders | Strict tags (`FIRST_PARTY_MEASURED`, `FIELD_OBSERVED`, `THIRD_PARTY_ESTIMATE`, `MODEL_HYPOTHESIS`) + `PathGuard` |
-
-### Core Modules Inside `core/`
-
-- **`core/crawler/`**: Multi-engine crawl execution (`scrapy_seo`, Playwright DOM worker, Crawl4AI adapter, Screaming Frog normalization), SSRF URL validator, internal PageRank & orphan graph analyzer (`pagerank.py`), hop-by-hop redirect tracer, and `SchemaGeoAnalyzer`.
-- **`core/keywords/`**: Bilingual keyword normalizer, deterministic intent classifier, lexical clusterer, business-relevance scorer (`KeywordQualifier`), 21-field architecture adapter, and `.xlsx` master workbook exporter.
-- **`core/url_manager/`**: Legacy sitemap/GSC migration synthesizer validating single-hop `301`/`410` maps and exporting server config rules alongside `.docx`/`.xlsx` deliverables.
-- **`core/security/` & `core/db/`**: Fail-closed `PathGuard` and `PreToolGuard` keeping each project's `tenants/<slug>/tenant_seo.db` (SQLite WAL) strictly isolated.
-- **`core/web/` & `core/mcp_server.py`**: Bilingual EN/FA FastAPI dashboard (`91` route handlers across project health, crawl diffs, GSC insights, brief exports, workboard tasks) and Model Context Protocol server bindings.
-
----
-
 ## Quick Start
 
-### 1. Environment Setup
+### 1. Install (Lightweight Core or Full Extras)
 
 ```bash
 git clone https://github.com/erfanhita/serptect.git
@@ -65,83 +46,129 @@ cd serptect
 
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+
+# Fast, lightweight core install (CLI + Web UI + MCP — no Chromium/WeasyPrint required)
 pip install -e .
-cp .env.example .env
+
+# Optional extras when you need Scrapy, Playwright DOM diffing, ML clustering, or PDF export:
+# pip install -e ".[crawler,browser,analytics,dev]"
+# playwright install chromium
 ```
 
-*(Optional, required only for Playwright rendered DOM diffs)*:
+### 2. Run a One-Line Live SEO & GEO Audit (Zero Config)
 
 ```bash
-playwright install chromium
+serptect audit https://erfanhita.com/ --geo --html report.html --json report.json
 ```
+
+In seconds, SerpTect checks HTTP status, redirect hops, desktop pixel width estimates for `<title>` (`<= 580px`) and meta description (`<= 920px`), canonical tags, heading hierarchy, internal/external links, JSON-LD/OpenGraph/microdata, `/llms.txt`, and `robots.txt` access across **27 AI crawlers** — and writes a **zero-CDN standalone HTML report** you can open or share immediately.
+
+### 3. Run the Demo & Launch the Bilingual Web UI
+
+```bash
+# Initializes an isolated sample project (DemoTech Store / seo_demo_001) and registers it in SQLite
+serptect demo
+
+# Launches the FastAPI dashboard on localhost (EN LTR by default; bound to 127.0.0.1 for safety)
+serptect web --host 127.0.0.1 --port 8000
+
+# Optional: start directly in Persian (RTL)
+# serptect web --lang fa --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000` — **`DemoTech Store (seo_demo_001)`** appears immediately with sample findings, keyword clusters, and architecture views.
+
+*(The standalone scripts `python run_project.py --demo` and `python run_web.py` remain supported and also bind safely to `127.0.0.1` by default.)*
+
+---
+
+## Docker (One-Command Launch)
+
+```bash
+docker compose up --build
+```
+
+The container pre-loads the demo project and exposes the dashboard strictly on `http://127.0.0.1:8000` on your host machine. Set `SERPTECT_DEFAULT_LANG=fa` to default to Persian (RTL).
+
+---
+
+## MCP Server (Claude Desktop · Cursor · Antigravity)
+
+SerpTect ships a built-in **Model Context Protocol (MCP)** stdio server (`core/mcp_server.py` / `serptect mcp`) so AI coding agents can run technical audits, inspect tenants, and read architecture maps safely inside isolated SQLite workspaces.
+
+Add this block to your MCP client config (update paths to match your checkout):
+
+```json
+{
+  "mcpServers": {
+    "serptect": {
+      "command": "/path/to/serptect/.venv/bin/serptect",
+      "args": ["mcp"],
+      "env": {
+        "SERPTECT_HOME": "/path/to/serptect"
+      }
+    }
+  }
+}
+```
+
+---
+
+## SerpTect vs. Traditional Crawlers
+
+| Capability | Screaming Frog (Paid) | Sitebulb (Paid) | SerpTect (Apache 2.0) |
+| :--- | :---: | :---: | :---: |
+| **Price & License** | Annual per-seat license | Annual per-seat license | **Free / Apache 2.0** |
+| **One-Line CLI + Standalone HTML/JSON Report** | Partial (GUI/CLI) | GUI-first | **Built-in (`serptect audit`)** |
+| **Raw HTML vs. Playwright DOM Diff** | Via JS rendering config | Via Chrome crawl | **Dual-layer SSRF-guarded** |
+| **21-Field URL Architecture & Cannibalization Matrix** | External sheets | External sheets | **Built-in parent/child matrix** |
+| **GEO / `/llms.txt` / 27 AI Bot Audit** | Manual custom extraction | Limited | **Built-in `SchemaGeoAnalyzer`** |
+| **Per-Site Isolated SQLite WAL + PathGuard** | Project files | Local DB | **Strict tenant isolation** |
+| **MCP Server for AI Agents** | No | No | **Built-in (`serptect mcp`)** |
+| **Native Bilingual EN (LTR) / FA (RTL) Web UI** | English | English | **Live toggle (EN/FA)** |
+
+---
+
+## Core Architecture (`228` Python Files · `164` Core Modules · `91` FastAPI Routes)
+
+- **`core/cli.py`**: Unified `serptect` CLI (`audit`, `demo`, `web`, `mcp`, `version`) with SSRF-guarded live fetching and zero-CDN HTML report export.
+- **`core/crawler/`**: Multi-engine crawl execution (`scrapy_seo`, Playwright DOM worker, Crawl4AI adapter, Screaming Frog normalization), SSRF URL validator (`SSRFGuard`), internal PageRank & orphan graph analyzer (`pagerank.py`), hop-by-hop redirect tracer, and `SchemaGeoAnalyzer`.
+- **`core/keywords/`**: Bilingual keyword normalizer, deterministic intent classifier, lexical clusterer, business-relevance scorer (`KeywordQualifier`), 21-field architecture adapter, and `.xlsx` master workbook exporter.
+- **`core/url_manager/`**: Legacy sitemap/GSC migration synthesizer validating single-hop `301`/`410` maps and exporting Nginx / `.htaccess` / Next.js rules.
+- **`core/security/` & `core/db/`**: Fail-closed `PathGuard` and `PreToolGuard` keeping each project's `tenants/<slug>/data/tenant_seo.db` (SQLite WAL) strictly isolated.
+- **`core/web/` & `core/mcp_server.py`**: Bilingual EN/FA FastAPI dashboard (`91` route handlers) with localhost-only default CORS/bind and MCP server bindings.
 
 Key optional environment variables (`.env.example`):
 - `SERPTECT_DEFAULT_LANG`: `en` (English LTR default) or `fa` (Persian RTL). Switchable live from the Web UI navbar.
 - `SERPTECT_HOME`: External private workspace root when keeping client tenants outside the code repository.
+- `SERPTECT_CORS_ORIGINS`: Comma-separated list of allowed CORS origins (defaults to localhost only).
 - `SERPTECT_GLOBAL_SKILLS_DIR`: Optional directory for external read-only domain skill definitions.
 - `SERPTECT_PAGE_ARCH_ENGINE_DIR`: Optional path for external 21-field page architecture engine rules.
 
-### 2. Run the Isolated Demo Pipeline
+---
+
+## Running Tests
 
 ```bash
-python run_project.py --demo
+pip install -e ".[dev]"
+pytest -q
 ```
 
-Runs an end-to-end sample workflow inside an isolated starter tenant without external credentials.
-
-### 3. Launch the Bilingual Web UI
-
-```bash
-python run_web.py --host 127.0.0.1 --port 8000
-# Optional: launch directly with Persian (RTL) default UI
-python run_web.py --lang fa --host 127.0.0.1 --port 8000
-```
-
-Open `http://127.0.0.1:8000` in your browser to inspect crawl audits, keyword mapping tables, GEO readiness scores, and workboard tasks.
-
-### 4. Run the Verification Suite
-
-```bash
-pytest
-```
-
-All tests (`316 passed, 10 optional/env skipped` verified on clean checkout) run strictly against isolated temporary fixtures with zero impact on production tenant databases.
+All tests (`61` test modules) run strictly against isolated temporary fixtures enforced by `PROD_DB_GUARD`, with zero impact on production tenant databases.
 
 ---
 
-## Example Workflow: Dual-Layer GEO & Audit Output
+## Contributing & Community
 
-Every crawl run records explicit provenance and diagnostic severity:
-
-```json
-{
-  "geo_score": 100,
-  "tier": "OPTIMAL",
-  "checks": {
-    "entity_schema": true,
-    "content_schema": true,
-    "opengraph_metadata": true,
-    "structured_html": true,
-    "author_attribution": true,
-    "llms_txt": true,
-    "ai_bots_access": true
-  },
-  "data_provenance": "FIELD_OBSERVED"
-}
-```
-
-For a deep engineering walkthrough of how dual-layer View Source vs Rendered DOM diffing works on live builds, read [View Source vs. Rendered DOM in Technical SEO Audits](https://erfanhita.com/blog/view-source-vs-rendered-dom-audit/).
-
----
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), open issues using the templates in `.github/ISSUE_TEMPLATE/`, and track releases in [CHANGELOG.md](CHANGELOG.md).
 
 ## Frequently Asked Questions
 
 **Does SerpTect include private client workspaces or proprietary agency rules?**
-No. Only the sanitized Python engines, bilingual FastAPI Web UI, MCP server bindings, tests, and a clean starter `tenants/_template/` directory are published.
+No. Only the sanitized Python engines, bilingual FastAPI Web UI, CLI, MCP server bindings, tests, and a clean starter `tenants/_template/` directory are published.
 
-**Can SerpTect audit JavaScript-heavy sites and static builds alike?**
-Yes. `Scrapy` checks raw HTTP status, canonical tags, redirect hops, and header markup first, while `Playwright` checks the post-hydration Chromium DOM for missing links, visual overflow, and rendered pixel title width (`<= 580 px`).
+**Why does `pip install -e .` skip Playwright and WeasyPrint?**
+So you can install and run `serptect audit`, `serptect web`, and `serptect mcp` in seconds without heavy Chromium downloads or native Cairo/Pango system dependencies. Install optional extras (`pip install -e ".[browser,pdf]"`) whenever you need them.
 
 **What license governs SerpTect?**
 SerpTect is open source under the [Apache License 2.0](LICENSE).
@@ -151,18 +178,17 @@ SerpTect is open source under the [Apache License 2.0](LICENSE).
 ## Maintainer & Links
 
 - **Author:** [Erfan Hita](https://github.com/erfanhita) · [erfanhita.com](https://erfanhita.com/) · [SerpTect Product Page](https://erfanhita.com/projects/serptect/)
+- **Releases & Changelog:** [CHANGELOG.md](CHANGELOG.md)
 - **License:** [Apache License 2.0](LICENSE)
 
 ---
 
-## Support Independent Development
-
-SerpTect is free, open-source software maintained independently with no ads or paid tiers. If it helps your technical SEO workflow, optional support via USDT is appreciated.
-
 <details>
-<summary><strong>View USDT (BNB Smart Chain · BEP20) details & QR code</strong></summary>
+<summary><strong>Optional: Support Independent Development (USDT · BEP20)</strong></summary>
 
 <br>
+
+SerpTect is free, open-source software maintained independently with no ads or paid tiers. If it helps your technical SEO workflow, optional support via USDT is appreciated.
 
 | Field | Value |
 | :--- | :--- |
@@ -170,7 +196,7 @@ SerpTect is free, open-source software maintained independently with no ads or p
 | **Network** | BNB Smart Chain |
 | **Standard** | `BEP20` |
 
-**Wallet Address (click copy icon on the right):**
+**Wallet Address:**
 
 ```text
 0x8035a4dEbC778803934A343FF27a2C702eb70BcA

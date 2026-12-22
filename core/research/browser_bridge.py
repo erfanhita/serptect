@@ -1,9 +1,8 @@
 """
-SerpTect — Shared Tools Browser Bridge
-Connects to Chrome DevTools Protocol (port 9222) with TOOLS/ extension
-and manages session awareness for shared SEO tools (Semrush, KWFinder, Ubersuggest).
-Also provides fallback file-based ingestion from tenants/<client_slug>/imports/
-when port 9222 is offline.
+SerpTect — Local Browser CDP Bridge (Optional)
+Connects to a user-owned Chromium instance via Chrome DevTools Protocol (port 9222)
+to inspect active research tabs. Falls back to direct CSV imports from
+tenants/<client_slug>/imports/ when CDP is offline.
 """
 
 import csv
@@ -88,19 +87,18 @@ class SharedToolsBrowserBridge:
         }
 
     def generate_launcher_batch_script(self, output_path: Optional[Path] = None) -> Path:
-        """Generates ready-to-run Windows batch launcher for Chrome with TOOLS extension."""
+        """Generates a clean Windows batch launcher for an optional local Chromium CDP session."""
         target_path = output_path or (self.workspace_root / "scripts" / "launch_shared_tools_browser.bat")
         target_path.parent.mkdir(parents=True, exist_ok=True)
 
         batch_content = (
             "@echo off\r\n"
-            "echo [SerpTect] Launching Chrome with CDP on port 9222 and TOOLS extension...\r\n"
+            "echo [SerpTect] Launching local Chromium with CDP on port 9222...\r\n"
             r'set CHROME_BIN="C:\Program Files\Google\Chrome\Application\chrome.exe"' + "\r\n"
             r'if not exist %CHROME_BIN% set CHROME_BIN="C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"' + "\r\n"
             r'set PROFILE_DIR="%~dp0..\.browser_profile"' + "\r\n"
-            r'set EXT_DIR="%~dp0..\TOOLS"' + "\r\n"
-            r'start "" %CHROME_BIN% --remote-debugging-port=9222 --user-data-dir="%PROFILE_DIR%" --load-extension="%EXT_DIR%" --disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints https://shared-tools.example.com/member' + "\r\n"
-            "echo Chrome started successfully.\r\n"
+            r'start "" %CHROME_BIN% --remote-debugging-port=9222 --user-data-dir="%PROFILE_DIR%"' + "\r\n"
+            "echo Chrome started successfully on 127.0.0.1:9222.\r\n"
         )
         target_path.write_text(batch_content, encoding="utf-8")
         return target_path

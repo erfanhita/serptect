@@ -5,7 +5,6 @@
 
 const EXCLUDED_FIXTURES = [
   "hypothetical_shop",
-  "seo_demo_001",
   "temp_tenant_iso_a",
   "temp_tenant_iso_b"
 ];
@@ -93,6 +92,25 @@ function formatNumber(num) {
   }
   return Number(num).toLocaleString(_locale());
 }
+
+function formatDecimal(num, maxDecimals = 1) {
+  if (num === null || num === undefined || num === "" || Number.isNaN(Number(num))) {
+    return "—";
+  }
+  const maxF = typeof maxDecimals === "number" ? maxDecimals : 1;
+  if (window.SerpTectI18n && typeof window.SerpTectI18n.formatDecimal === "function") {
+    return window.SerpTectI18n.formatDecimal(num, maxF);
+  }
+  try {
+    return Number(num).toLocaleString(_locale(), {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: maxF,
+    });
+  } catch {
+    return Number(num).toFixed(maxF);
+  }
+}
+window.formatDecimal = formatDecimal;
 
 function formatDate(isoStr) {
   if (!isoStr) return "-";

@@ -21,7 +21,7 @@ from core.web.server import run_server
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Launch SerpTect Web Management UI")
-    parser.add_argument("--host", default="0.0.0.0", help="Bind IP address (default: 0.0.0.0)")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind IP address (default: 127.0.0.1; use 0.0.0.0 only behind auth/proxy)")
     parser.add_argument("--port", type=int, default=8000, help="Port (default: 8000)")
     parser.add_argument("--reload", action="store_true", help="Auto-reload mode")
     parser.add_argument("--lang", choices=["en", "fa"], default=None, help="Default UI language (en or fa; default: en)")

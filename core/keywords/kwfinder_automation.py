@@ -4,10 +4,10 @@ SerpTect — KWFinder Bulk Import Automation Engine
 Provides automated, quota-preserving list research via KWFinder / Mangools over Chrome CDP (Port 9222).
 
 Architecture:
-1. Reuses shared browser instance (scripts/launch_shared_tools_browser.bat).
+1. Optionally connects to a user-owned Chromium instance via Chrome DevTools Protocol (port 9222).
 2. Navigates to KWFinder Import page (https://app.mangools.com/kwfinder/import).
 3. Injects up to 700 candidate keywords per import using synthetic React event dispatching on react-tagsinput.
-4. Executes bulk processing with 1 single query consumption from the shared quota.
+4. Executes bulk processing with 1 single query consumption from the user's account quota.
 5. Selects all rows via master checkbox and triggers 'Export to CSV'.
 6. Harvests full 12-month search volume, KD, CPC, PPC, and historical monthly trends.
 """

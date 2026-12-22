@@ -136,8 +136,8 @@ def test_landing_device_brief_docx_preserves_conversion_and_section_bullets():
     assert "2. Landing Page Writer Guidelines" in full_text
     assert "3. Section Structure, Word Budgets & CTAs" in full_text
     assert "4. Frequently Asked Questions (FAQs)" in full_text
-    assert "5. Do Not Overlap With" in full_text
-    assert "Internal Linking" not in full_text
+    assert "5. Internal Linking" in full_text
+    assert "6. Do Not Overlap With" in full_text
 
 
 def test_bulk_zip_download_by_category_and_all_plus_ui_buttons():
@@ -157,8 +157,8 @@ def test_bulk_zip_download_by_category_and_all_plus_ui_buttons():
             with zipfile.ZipFile(BytesIO(zf.read(fname)), "r") as inner:
                 doc_xml = inner.read("word/document.xml").decode("utf-8")
                 ET.fromstring(doc_xml)
-                assert "Internal Linking" not in doc_xml
-                assert "5. Do Not Overlap With" in doc_xml
+                assert "5. Internal Linking" in doc_xml
+                assert "6. Do Not Overlap With" in doc_xml
 
     # 2. Articles bulk ZIP -> 1 article .docx file with 4. Internal Linking intact
     res_art = client.get(f"/api/v1/projects/{ACTIVE_TENANT}/content-briefs/download-all-docx?category=articles")

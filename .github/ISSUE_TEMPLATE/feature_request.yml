@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest an improvement or new SEO audit check for SerpTect
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the SEO workflow or developer pain point.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Share how you would like this CLI command, API route, or dashboard panel to behave.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI (`serptect audit`)
+        - Crawler / DOM Diff
+        - 21-Field URL Architecture
+        - Schema / GEO / AI Bots
+        - FastAPI Web Dashboard (EN/FA)
+        - MCP Server Integration
+        - Documentation / Packaging
