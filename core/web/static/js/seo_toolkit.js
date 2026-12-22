@@ -43,6 +43,17 @@
     });
   }
 
+  function applyStaticLabels() {
+    const setText = (id, en, fa) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = tx(en, fa);
+    };
+    setText("btnDashRunFirstCrawl", "Run First Crawl →", "اجرای اولین کرال ←");
+    setText("btnImportKeywordsCsv", "Import Keywords CSV", "وارد کردن CSV کلمات");
+    setText("auditToolkitTabBtn", "Speed · Disavow · Monitor", "سرعت · دیساو · پایش");
+    setText("gscImportCsvBtn", "Import GSC CSV / ZIP", "وارد کردن CSV / ZIP سرچ کنسول");
+  }
+
   // =========================================================================
   // 1. Run First Crawl shortcut on Overview
   // =========================================================================
@@ -92,8 +103,8 @@
         )
         .join("");
       stage.innerHTML = `
-        <div class="card" style="padding:14px 16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div class="toolkit-panel">
+          <div class="toolkit-panel-head">
             <div>
               <strong>${tx("Imported Keywords CSV", "کلمات کلیدی واردشده از CSV")}</strong>
               <span style="margin-inline-start:8px; font-size:0.84rem; color:var(--text-secondary);">
@@ -183,37 +194,33 @@
       (window.State && (window.State.tenants || []).find((x) => x.slug === t)?.primary_domain) || "https://erfanhita.com/";
 
     container.innerHTML = `
-      <div style="display:grid; grid-template-columns:1fr; gap:16px;">
+      <div>
         <!-- Speed & CWV Readiness -->
-        <div class="card" style="padding:18px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div class="toolkit-panel">
+          <div class="toolkit-panel-head">
             <div>
-              <h3 style="margin:0;">${tx("Speed & Core Web Vitals Readiness", "بررسی سرعت و آمادگی Core Web Vitals")}</h3>
-              <p style="margin:4px 0 0; font-size:0.84rem; color:var(--text-secondary);">
-                ${tx("Measures TTFB, HTML size, gzip/br compression, render-blocking scripts, and image CLS risks (optional PageSpeed API if key set).", "اندازه‌گیری TTFB، حجم HTML، فشرده‌سازی، اسکریپت‌های مسدودکننده رندر و ریسک CLS تصاویر.")}
-              </p>
+              <h3>${tx("Speed & Core Web Vitals Readiness", "بررسی سرعت و آمادگی Core Web Vitals")}</h3>
+              <p>${tx("Measures TTFB, HTML size, gzip/br compression, render-blocking scripts, and image CLS risks (optional PageSpeed API if key set).", "اندازه‌گیری TTFB، حجم HTML، فشرده‌سازی، اسکریپت‌های مسدودکننده رندر و ریسک CLS تصاویر.")}</p>
             </div>
             <span class="provenance-tag observed">FIELD_OBSERVED</span>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <input class="form-control" id="tkSpeedUrl" dir="ltr" style="flex:1; min-width:240px;" value="${esc(defaultDomain)}" placeholder="https://example.com/"/>
+          <div class="toolkit-row">
+            <input class="form-control" id="tkSpeedUrl" dir="ltr" style="flex:1; min-width:220px;" value="${esc(defaultDomain)}" placeholder="https://example.com/"/>
             <button class="btn btn-primary btn-sm" id="tkBtnRunSpeed" type="button">${tx("Run Speed Check", "بررسی سرعت")}</button>
           </div>
           <div id="tkSpeedResult" style="margin-top:12px;"></div>
         </div>
 
         <!-- Backlink Audit & Disavow Builder -->
-        <div class="card" style="padding:18px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div class="toolkit-panel">
+          <div class="toolkit-panel-head">
             <div>
-              <h3 style="margin:0;">${tx("Backlink Spam Audit & Disavow Builder", "ممیزی بک‌لینک اسپم و ساخت disavow.txt")}</h3>
-              <p style="margin:4px 0 0; font-size:0.84rem; color:var(--text-secondary);">
-                ${tx("Upload a backlinks CSV (GSC, Ahrefs, Semrush). Trusted/editorial domains stay protected; flagged domains require manual review.", "آپلود فایل CSV بک‌لینک. دامنه‌های معتبر محافظت می‌شوند و فقط گزینه‌های مشکوک برای بررسی انسانی لیست می‌شوند.")}
-              </p>
+              <h3>${tx("Backlink Spam Audit & Disavow Builder", "ممیزی بک‌لینک اسپم و ساخت disavow.txt")}</h3>
+              <p>${tx("Upload a backlinks CSV (GSC, Ahrefs, Semrush). Trusted/editorial domains stay protected; flagged domains require manual review.", "آپلود فایل CSV بک‌لینک. دامنه‌های معتبر محافظت می‌شوند و فقط گزینه‌های مشکوک برای بررسی انسانی لیست می‌شوند.")}</p>
             </div>
             <span class="provenance-tag hypothesis">MODEL_HYPOTHESIS</span>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <div class="toolkit-row">
             <input accept=".csv,.tsv,.txt" class="form-control" id="tkDisavowFile" style="flex:1; min-width:220px;" type="file"/>
             <button class="btn btn-primary btn-sm" id="tkBtnBuildDisavow" type="button">${tx("Audit & Build Disavow", "تحلیل و ساخت فایل")}</button>
             <button class="btn btn-secondary btn-sm" id="tkBtnDownloadDisavow" style="display:none;" type="button">${tx("Download disavow.txt", "دانلود disavow.txt")}</button>
@@ -222,17 +229,15 @@
         </div>
 
         <!-- Scheduled Watchlist & Regression Alerts -->
-        <div class="card" style="padding:18px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div class="toolkit-panel">
+          <div class="toolkit-panel-head">
             <div>
-              <h3 style="margin:0;">${tx("Regression Watchlist & Alerts", "پایش تغییرات و هشدار خطاهای سئو")}</h3>
-              <p style="margin:4px 0 0; font-size:0.84rem; color:var(--text-secondary);">
-                ${tx("Track critical URLs and detect HTTP 404 drops, removed canonicals, added noindex, H1 loss, or GEO score drops.", "ثبت صفحات کلیدی برای کشف خودکار افت کد HTTP، حذف کنونیکال، افزودن noindex یا افت امتیاز GEO.")}
-              </p>
+              <h3>${tx("Regression Watchlist & Alerts", "پایش تغییرات و هشدار خطاهای سئو")}</h3>
+              <p>${tx("Track critical URLs and detect HTTP 404 drops, removed canonicals, added noindex, H1 loss, or GEO score drops.", "ثبت صفحات کلیدی برای کشف خودکار افت کد HTTP، حذف کنونیکال، افزودن noindex یا افت امتیاز GEO.")}</p>
             </div>
             <button class="btn btn-secondary btn-sm" id="tkBtnRunMonitor" type="button">${tx("Check All Now", "بررسی همه صفحات")}</button>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <div class="toolkit-row">
             <input class="form-control" id="tkMonitorUrl" dir="ltr" style="flex:1; min-width:220px;" value="${esc(defaultDomain)}" placeholder="https://example.com/important-page"/>
             <select class="form-control" id="tkMonitorCadence" style="width:130px;">
               <option value="daily">${tx("Daily", "روزانه")}</option>
@@ -275,13 +280,13 @@
         .map((it) => `<li><span class="badge-status ${it.severity === "HIGH" ? "failed" : "pending"}">${esc(it.severity)}</span> ${esc(it.message)}</li>`)
         .join("") || `<li>${tx("No speed/CWV DOM issues detected.", "مشکل سرعت یا CLS شناسایی نشد.")}</li>`;
       out.innerHTML = `
-        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:10px;">
+        <div class="toolkit-kpi-grid">
           <div class="stat-card"><div class="stat-label">${tx("Score", "امتیاز")}</div><div class="stat-value">${data.readiness_score}/100</div></div>
           <div class="stat-card"><div class="stat-label">TTFB</div><div class="stat-value">${m.ttfb_ms}ms</div></div>
           <div class="stat-card"><div class="stat-label">${tx("HTML Size", "حجم HTML")}</div><div class="stat-value">${m.html_kb} KB</div></div>
           <div class="stat-card"><div class="stat-label">${tx("Encoding", "فشرده‌سازی")}</div><div class="stat-value">${esc(m.content_encoding)}</div></div>
         </div>
-        <ul style="margin:0; padding-inline-start:18px; font-size:0.86rem; line-height:1.8;">${issuesHtml}</ul>`;
+        <ul class="toolkit-issues">${issuesHtml}</ul>`;
     } catch (err) {
       if (out) out.innerHTML = `<span style="color:var(--accent-red,#b91c1c);">${esc(err.message || err)}</span>`;
     }
@@ -414,6 +419,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    applyStaticLabels();
     wireRunFirstCrawl();
     wireKeywordsImport();
     wireToolkitTab();
@@ -421,6 +427,7 @@
 
   if (window.SerpTectI18n && typeof window.SerpTectI18n.onLangChange === "function") {
     window.SerpTectI18n.onLangChange(() => {
+      applyStaticLabels();
       const panel = document.getElementById("auditSub-toolkit");
       if (panel && panel.style.display !== "none") renderToolkitPanel();
       loadImportedKeywordsPanel();

@@ -2093,19 +2093,17 @@
       const data = await res.json();
       if (data.status !== "SUCCESS" || !(data.datasets || []).length) {
         stage.innerHTML = `
-          <div class="card" style="padding:14px 16px; border:1px dashed var(--border-color); background:var(--bg-subtle);">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <div>
-                <strong>${tx("No Google Search Console CSV imported yet", "هنوز فایل CSV سرچ کنسول وارد نشده")}</strong>
-                <div style="font-size:0.84rem; color:var(--text-secondary);">
-                  ${tx(
-                    "Export your CSV or ZIP from Search Console (Performance → Export → Download CSV) and import it here — no OAuth or API key needed.",
-                    "خروجی CSV یا ZIP را از سرچ کنسول دانلود کرده و اینجا وارد کنید — بدون نیاز به تنظیم OAuth یا کلید API."
-                  )}
-                </div>
+          <div class="gsc-empty-import-banner">
+            <div>
+              <strong>${tx("No Google Search Console CSV imported yet", "هنوز فایل CSV سرچ کنسول وارد نشده")}</strong>
+              <div style="font-size:0.84rem; color:var(--text-secondary); margin-top:4px;">
+                ${tx(
+                  "Export your CSV or ZIP from Search Console (Performance → Export → Download CSV) and import it here — no OAuth or API key needed.",
+                  "خروجی CSV یا ZIP را از سرچ کنسول دانلود کرده و اینجا وارد کنید — بدون نیاز به تنظیم OAuth یا کلید API."
+                )}
               </div>
-              <button type="button" class="btn btn-primary btn-sm" id="gscInlineImportTrigger">${tx("Import CSV / ZIP", "وارد کردن CSV / ZIP")}</button>
             </div>
+            <button type="button" class="btn btn-primary btn-sm" id="gscInlineImportTrigger">${tx("Import CSV / ZIP", "وارد کردن CSV / ZIP")}</button>
           </div>`;
         const inlineBtn = document.getElementById("gscInlineImportTrigger");
         if (inlineBtn) inlineBtn.addEventListener("click", () => {
@@ -2135,15 +2133,15 @@
         .join("") || `<tr><td colspan="5" style="text-align:center;">${tx("No rows match your filter.", "ردیفی یافت نشد.")}</td></tr>`;
 
       stage.innerHTML = `
-        <div class="card" style="padding:16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <div class="toolkit-panel">
+          <div class="toolkit-panel-head">
             <div>
-              <strong>${tx("Imported Search Console Data", "آمار واردشده از سرچ کنسول")}</strong>
+              <strong style="font-size:0.96rem;">${tx("Imported Search Console Data", "آمار واردشده از سرچ کنسول")}</strong>
               <span class="provenance-tag measured" style="margin-inline-start:8px;">FIRST_PARTY_MEASURED</span>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">${tabsHtml}</div>
           </div>
-          <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:12px;">
+          <div class="toolkit-kpi-grid">
             <div class="stat-card"><div class="stat-label">${tx("Total Clicks", "کل کلیک")}</div><div class="stat-value">${Number(activeDs.total_clicks || 0).toLocaleString()}</div></div>
             <div class="stat-card"><div class="stat-label">${tx("Impressions", "نمایش")}</div><div class="stat-value">${Number(activeDs.total_impressions || 0).toLocaleString()}</div></div>
             <div class="stat-card"><div class="stat-label">${tx("Avg CTR", "میانگین CTR")}</div><div class="stat-value">${Number(activeDs.avg_ctr || 0).toFixed(2)}${pctSym}</div></div>

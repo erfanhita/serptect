@@ -4245,3 +4245,160 @@ body.sidebar-collapsed .gsc-conn-dot,
     transform: none !important;
   }
 }
+
+/* ============================================================================
+ * SEO Toolkit & DESIGN.md Polish (EN LTR / FA RTL)
+ * Aligned with Interactive-Design/projects/seo-factory-ui/DESIGN.md tokens
+ * ============================================================================ */
+.toolkit-panel {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+
+.toolkit-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.toolkit-panel-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: 0;
+}
+
+.toolkit-panel-head p {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.65;
+  letter-spacing: 0;
+}
+
+.toolkit-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.toolkit-row .form-control,
+.toolkit-row select.form-control {
+  height: 38px;
+  min-height: 38px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.toolkit-row .btn {
+  height: 38px;
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.toolkit-row input[type="file"].form-control {
+  padding: 5px 10px;
+  line-height: 26px;
+  background-color: var(--bg-subtle);
+  cursor: pointer;
+}
+
+.toolkit-row input[type="file"].form-control::file-selector-button {
+  height: 26px;
+  margin-inline-end: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toolkit-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.toolkit-issues {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.toolkit-issues li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  font-size: 0.84rem;
+  color: var(--text-main);
+  line-height: 1.55;
+}
+
+.gsc-empty-import-banner {
+  background-color: var(--bg-card);
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* Keep tabular numerals & clean alignment on project selector and IDs */
+.tenant-selector select,
+#tenantSelect {
+  max-width: 300px;
+}
+
+.data-table td code {
+  white-space: nowrap;
+}
+
+.stat-value,
+.gsc-num {
+  font-variant-numeric: tabular-nums;
+}
+
+html[lang="fa"] h1,
+html[lang="fa"] h2,
+html[lang="fa"] h3,
+html[lang="fa"] .btn,
+html[lang="fa"] .subtab-btn {
+  letter-spacing: 0 !important;
+}
+
+@media (max-width: 767px) {
+  .toolkit-row .btn,
+  .toolkit-row .form-control {
+    min-height: 44px;
+    height: 44px;
+  }
+  .tenant-selector select,
+  #tenantSelect {
+    max-width: 190px;
+  }
+}
