@@ -37,6 +37,7 @@ from core.web.api.article_audit import router as article_audit_router
 from core.web.api.content_briefs import router as content_briefs_router
 from core.web.api.gsc_analytics import router as gsc_analytics_router
 from core.web.api.url_manager import router as url_manager_router
+from core.web.api.seo_tools import router as seo_tools_router
 
 
 @asynccontextmanager
@@ -100,6 +101,7 @@ app.include_router(article_audit_router)
 app.include_router(content_briefs_router)
 app.include_router(gsc_analytics_router)
 app.include_router(url_manager_router)
+app.include_router(seo_tools_router)
 
 
 SUPPORTED_UI_LANGS = ("en", "fa")

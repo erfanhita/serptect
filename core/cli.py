@@ -577,10 +577,104 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_skills_init = skills_sub.add_parser("init", help="Create a starter SKILL.md template under skills/<slug>/")
     p_skills_init.add_argument("slug", help="Skill slug (lowercase letters, numbers, hyphens)")
 
+    # keywords
+    p_kw = sub.add_parser("keywords", help="Import and inspect keyword research CSV exports")
+    kw_sub = p_kw.add_subparsers(dest="kw_command")
+    p_kw_imp = kw_sub.add_parser("import", help="Import a keyword CSV into a tenant's SQLite DB")
+    p_kw_imp.add_argument("tenant", help="Tenant slug")
+    p_kw_imp.add_argument("file", help="Path to CSV export (Semrush, Ahrefs, Keyword Planner, etc.)")
+    p_kw_list = kw_sub.add_parser("list", help="List imported keywords for a tenant")
+    p_kw_list.add_argument("tenant", help="Tenant slug")
+    p_kw_list.add_argument("--limit", type=int, default=20)
+
+    # disavow
+    p_dis = sub.add_parser("disavow", help="Audit backlink CSV and build a safe GSC disavow.txt")
+    p_dis.add_argument("file", help="Path to backlinks CSV export")
+    p_dis.add_argument("--out", type=str, default=None, help="Output path for disavow.txt")
+    p_dis.add_argument("--threshold", type=int, default=50, help="Risk score threshold (default: 50)")
+    p_dis.add_argument("--previous", type=str, default=None, help="Optional existing disavow.txt to preserve rules from")
+
+    # speed
+    p_spd = sub.add_parser("speed", help="Run TTFB, payload weight, compression, and CWV DOM risk audit")
+    p_spd.add_argument("url", help="Target URL")
+
+    # monitor
+    p_mon = sub.add_parser("monitor", help="Manage scheduled SEO watchlist and regression checks")
+    mon_sub = p_mon.add_subparsers(dest="mon_command")
+    p_mon_add = mon_sub.add_parser("add", help="Add URL to tenant watchlist")
+    p_mon_add.add_argument("tenant")
+    p_mon_add.add_argument("url")
+    p_mon_add.add_argument("--cadence", choices=["daily", "weekly", "monthly"], default="weekly")
+    p_mon_ls = mon_sub.add_parser("list", help="List watchlist targets and regression alerts")
+    p_mon_ls.add_argument("tenant")
+    p_mon_run = mon_sub.add_parser("run", help="Run checks on all watched URLs")
+    p_mon_run.add_argument("tenant")
+
     # version
     sub.add_parser("version", help="Print SerpTect version")
 
     args = parser.parse_args(argv)
+
+    if args.command == "keywords":
+        from core.application.keywords_csv_importer import KeywordsCSVImporter
+        imp = KeywordsCSVImporter()
+        if args.kw_command == "import":
+            p = Path(args.file)
+            if not p.is_file():
+                print(f"[ERROR] File not found: {p}", file=sys.stderr)
+                return 1
+            res = imp.import_text(args.tenant, p.read_text(encoding="utf-8-sig", errors="replace"), filename=p.name)
+            print(f"[OK] Imported {res['row_count']} keywords ({res['source_provider']}, total vol={res['total_volume']}).")
+            return 0
+        if args.kw_command == "list":
+            res = imp.list_keywords(args.tenant, limit=args.limit)
+            for r in res["rows"]:
+                print(f"  {r['search_volume']:>7} | {r['intent']:<13} | KD {r['keyword_difficulty']:>4} | {r['keyword']}")
+            return 0
+        p_kw.print_help()
+        return 0
+
+    if args.command == "disavow":
+        from core.application.backlink_disavow import audit_backlinks_csv
+        p = Path(args.file)
+        if not p.is_file():
+            print(f"[ERROR] File not found: {p}", file=sys.stderr)
+            return 1
+        prev = Path(args.previous).read_text(encoding="utf-8") if args.previous and Path(args.previous).is_file() else ""
+        res = audit_backlinks_csv(p.read_text(encoding="utf-8-sig", errors="replace"), threshold=args.threshold, previous_disavow=prev)
+        print(f"Domains: {res['total_domains']} | Flagged for review: {res['flagged_count']} | Protected: {res['protected_count']}")
+        if args.out:
+            Path(args.out).write_text(res["disavow_txt"], encoding="utf-8")
+            print(f"[SAVED] Disavow file: {args.out}")
+        else:
+            print("\n" + res["disavow_txt"])
+        return 0
+
+    if args.command == "speed":
+        from core.application.speed_audit import run_speed_audit
+        res = run_speed_audit(args.url)
+        m = res["metrics"]
+        print(f"URL: {res['url']} | Readiness Score: {res['readiness_score']}/100")
+        print(f"TTFB: {m['ttfb_ms']}ms | Total: {m['total_download_ms']}ms | Size: {m['html_kb']}KB | Encoding: {m['content_encoding']}")
+        print(f"Blocking JS: {m['render_blocking_scripts']} | Imgs missing dims: {m['images_missing_dimensions']}/{m['images_total']}")
+        for it in res["issues"]:
+            print(f"  [{it['severity']:<6}] {it['code']}: {it['message']}")
+        return 0
+
+    if args.command == "monitor":
+        from core.application.monitor_service import AuditMonitorService
+        svc = AuditMonitorService()
+        if args.mon_command == "add":
+            print(json.dumps(svc.add_target(args.tenant, args.url, cadence=args.cadence), indent=2))
+            return 0
+        if args.mon_command == "list":
+            print(json.dumps(svc.list_targets(args.tenant), indent=2))
+            return 0
+        if args.mon_command == "run":
+            print(json.dumps(svc.run_checks(args.tenant), indent=2))
+            return 0
+        p_mon.print_help()
+        return 0
 
     if args.command == "version":
         print(f"SerpTect {CLI_VERSION}")

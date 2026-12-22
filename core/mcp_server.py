@@ -74,7 +74,37 @@ bridge = SharedToolsBrowserBridge(workspace_root=WORKSPACE_ROOT)
 management_uc = ManagementUseCases(workspace_root=WORKSPACE_ROOT)
 skill_registry = SkillRegistry(workspace_root=WORKSPACE_ROOT)
 
-server = MCPServer(name="serptect-mcp")
+SERPTECT_MCP_INSTRUCTIONS = """
+SerpTect is a local, multi-tenant Technical SEO, Keyword Intelligence, 21-Field URL Architecture,
+and AI/GEO Readiness engine. Every project (tenant) is strictly isolated inside its own SQLite WAL
+database under `tenants/<slug>/`.
+
+Recommended AI workflow (no extra user explanation needed):
+1. Start by calling `list_tenants` and `list_installed_skills` to discover active projects and any
+   user-provided SKILL.md checklists (always honor skills read-only).
+2. For fast live checks on any URL, use `audit_single_url_geo` (on-page + schema + /llms.txt +
+   27 AI bots) and `run_page_speed_audit` (TTFB, payload weight, compression, render-blocking JS, CLS).
+3. For Search Console data without OAuth, call `get_gsc_csv_imports` (reads CSV/ZIP exports uploaded
+   via Web UI or `serptect gsc import`).
+4. For keyword research CSV exports (Semrush, Ahrefs, Keyword Planner, etc.), use
+   `import_keywords_csv` and `get_imported_keywords`.
+5. For backlink cleanup, call `audit_backlinks_and_build_disavow` — always label flagged domains
+   for human review before uploading `disavow.txt` to Google Search Console.
+6. For ongoing regression tracking, use `add_monitor_target`, `run_monitor_checks`, and
+   `list_monitor_targets_and_alerts`.
+7. To remove the starter demo (`seo_demo_001`) or an obsolete project, call `delete_project`
+   with `confirm=True` only after explicit user confirmation.
+8. Never fabricate search volumes or metrics. Always preserve returned `data_provenance` tags
+   (FIRST_PARTY_MEASURED, FIELD_OBSERVED, USER_IMPORTED, THIRD_PARTY_ESTIMATE, MODEL_HYPOTHESIS).
+""".strip()
+
+server = MCPServer(
+    name="serptect-mcp",
+    description="Local Multi-Tenant Technical SEO, GEO, GSC, Backlink Disavow, Speed & Monitoring MCP Server",
+    instructions=SERPTECT_MCP_INSTRUCTIONS,
+    version="1.1.0",
+    website_url="https://erfanhita.com/projects/serptect/",
+)
 
 
 # =============================================================================
@@ -783,7 +813,7 @@ def create_monthly_performance_report(
 # =============================================================================
 @server.tool(
     name="list_installed_skills",
-    description="Lists all 66 installed SerpTect workspace skills and global skills, grouped by operational domain, with their companion scripts and references.",
+    description="Lists all installed workspace and optional external read-only SKILL.md skills, grouped by domain, with companion scripts and references.",
 )
 def list_installed_skills(category: str = "", include_global: bool = True) -> Dict[str, Any]:
     return skill_registry.list_skills(category=category or None, include_global=include_global)
@@ -811,6 +841,107 @@ def run_skill_quality_linter(
         target_file_path=target_file_path,
         tenant_slug=tenant_slug,
     )
+
+
+@server.tool(
+    name="get_ai_quickstart_guide",
+    description="Returns SerpTect's self-contained AI operating guide, workflow recipes, and provenance rules so any connected agent can use every tool without prior explanation.",
+)
+def get_ai_quickstart_guide() -> Dict[str, Any]:
+    return {
+        "engine": "SerpTect v1.1.0",
+        "instructions": SERPTECT_MCP_INSTRUCTIONS,
+        "recommended_first_calls": ["list_tenants", "list_installed_skills", "get_available_capabilities"],
+        "recipes": {
+            "single_url_audit": "Call audit_single_url_geo(url, include_geo=True) and run_page_speed_audit(url).",
+            "gsc_no_oauth": "Call get_gsc_csv_imports(tenant_slug) to inspect exported GSC Queries/Pages/Dates.",
+            "keyword_csv": "Call import_keywords_csv(tenant_slug, csv_text) then get_imported_keywords(tenant_slug).",
+            "backlink_disavow": "Call audit_backlinks_and_build_disavow(csv_text, threshold=50, previous_disavow='').",
+            "regression_watch": "Call add_monitor_target(tenant_slug, url) then run_monitor_checks(tenant_slug).",
+        },
+    }
+
+
+@server.tool(
+    name="audit_single_url_geo",
+    description="Runs an SSRF-guarded live technical SEO + GEO audit on any public URL (HTTP status, redirects, title/meta pixel widths, canonical, H1, links, JSON-LD, /llms.txt, and 27 AI bot checks).",
+)
+def audit_single_url_geo(url: str, include_geo: bool = True, timeout: float = 15.0) -> Dict[str, Any]:
+    from core.cli import run_live_audit
+    return run_live_audit(url=url, include_geo=include_geo, timeout=timeout, allow_localhost=False)
+
+
+@server.tool(
+    name="import_keywords_csv",
+    description="Imports keyword research CSV text (Semrush, Ahrefs, Google Keyword Planner, KWFinder, Ubersuggest, or custom EN/FA CSV) into an isolated tenant SQLite DB with deterministic intent classification.",
+)
+def import_keywords_csv(tenant_slug: str, csv_text: str, filename: str = "keywords.csv") -> Dict[str, Any]:
+    from core.application.keywords_csv_importer import KeywordsCSVImporter
+    return KeywordsCSVImporter(workspace_root=WORKSPACE_ROOT).import_text(tenant_slug, csv_text, filename=filename)
+
+
+@server.tool(
+    name="get_imported_keywords",
+    description="Reads imported keyword CSV records stored in a tenant's SQLite DB, optionally filtered by intent (TRANSACTIONAL/COMMERCIAL/INFORMATIONAL/NAVIGATIONAL) or substring.",
+)
+def get_imported_keywords(tenant_slug: str, intent: str = "", search: str = "", limit: int = 200) -> Dict[str, Any]:
+    from core.application.keywords_csv_importer import KeywordsCSVImporter
+    return KeywordsCSVImporter(workspace_root=WORKSPACE_ROOT).list_keywords(tenant_slug, intent=intent, search=search, limit=limit)
+
+
+@server.tool(
+    name="audit_backlinks_and_build_disavow",
+    description="Audits a backlinks CSV export for heuristic spam signals, protects trusted/editorial domains, preserves existing disavow rules, and generates a review-ready Google Search Console disavow.txt.",
+)
+def audit_backlinks_and_build_disavow(csv_text: str, threshold: int = 50, previous_disavow: str = "") -> Dict[str, Any]:
+    from core.application.backlink_disavow import audit_backlinks_csv
+    return audit_backlinks_csv(csv_text=csv_text, threshold=threshold, previous_disavow=previous_disavow)
+
+
+@server.tool(
+    name="run_page_speed_audit",
+    description="Measures TTFB, total download time, HTML weight, compression, caching headers, render-blocking scripts, and CLS image-dimension risks (plus optional PageSpeed Insights CWV when PAGESPEED_API_KEY is set).",
+)
+def run_page_speed_audit(url: str, strategy: str = "mobile") -> Dict[str, Any]:
+    from core.application.speed_audit import run_speed_audit
+    return run_speed_audit(url=url, strategy=strategy, allow_localhost=False)
+
+
+@server.tool(
+    name="add_monitor_target",
+    description="Adds a URL to a tenant's regression-monitoring watchlist (cadence: daily, weekly, or monthly).",
+)
+def add_monitor_target(tenant_slug: str, url: str, cadence: str = "weekly") -> Dict[str, Any]:
+    from core.application.monitor_service import AuditMonitorService
+    return AuditMonitorService(workspace_root=WORKSPACE_ROOT).add_target(tenant_slug, url, cadence=cadence)
+
+
+@server.tool(
+    name="list_monitor_targets_and_alerts",
+    description="Lists monitored URLs, latest baselines, and recorded SEO regression alerts for a tenant.",
+)
+def list_monitor_targets_and_alerts(tenant_slug: str) -> Dict[str, Any]:
+    from core.application.monitor_service import AuditMonitorService
+    return AuditMonitorService(workspace_root=WORKSPACE_ROOT).list_targets(tenant_slug)
+
+
+@server.tool(
+    name="run_monitor_checks",
+    description="Executes live SSRF-guarded audits against all monitored URLs for a tenant and records any regressions (HTTP drops, removed canonical, added noindex, H1 drop, GEO drop).",
+)
+def run_monitor_checks(tenant_slug: str) -> Dict[str, Any]:
+    from core.application.monitor_service import AuditMonitorService
+    return AuditMonitorService(workspace_root=WORKSPACE_ROOT).run_checks(tenant_slug, allow_localhost=False)
+
+
+@server.tool(
+    name="delete_project",
+    description="Deletes a tenant/project (including starter demo `seo_demo_001`) from the DB, registry, and disk. Requires confirm=True.",
+)
+def delete_project(tenant_slug: str, confirm: bool = False, delete_files: bool = True) -> Dict[str, Any]:
+    if not confirm:
+        return {"status": "CONFIRMATION_REQUIRED", "message": "Set confirm=True after explicit user confirmation to delete this project."}
+    return tenant_uc.delete_tenant(tenant_slug, delete_files=delete_files)
 
 
 if __name__ == "__main__":

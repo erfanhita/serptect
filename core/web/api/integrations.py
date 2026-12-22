@@ -51,11 +51,20 @@ def get_integrations_status(tenant_slug: Optional[str] = Query(None)):
     except Exception:
         pass
 
+    # Google Drive status (honest check — only connected when real credentials exist)
+    import os
+    gdrive_env = os.environ.get("GOOGLE_DRIVE_CREDENTIALS_PATH", "").strip()
+    gdrive_creds_present = bool(
+        (gdrive_env and Path(gdrive_env).exists())
+        or (Path.cwd() / "data" / "gdrive_credentials.json").exists()
+        or (Path.cwd() / "data" / "drive_credentials.json").exists()
+    )
     drive_status = {
-        "connected": True,
+        "connected": gdrive_creds_present,
+        "credentials_present": gdrive_creds_present,
         "staging_folder_present": staging_dir.exists(),
         "registered_artifacts_count": registered_drive_count,
-        "mode": "SERVICE_ACCOUNT_SECURE"
+        "mode": "SERVICE_ACCOUNT_SECURE" if gdrive_creds_present else "NOT_CONFIGURED",
     }
 
     # SiteOne Crawler status

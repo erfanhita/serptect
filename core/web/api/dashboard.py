@@ -94,12 +94,12 @@ def get_dashboard_overview(
     if "global_providers" in quota_overview:
         quota_overview["global_providers"] = {
             k: v for k, v in quota_overview["global_providers"].items()
-            if not k.startswith(("mock_", "test_")) and k not in ("motionarray",)
+            if not k.startswith(("mock_", "test_"))
         }
     if "near_limit_alerts" in quota_overview:
         quota_overview["near_limit_alerts"] = [
             a for a in quota_overview["near_limit_alerts"]
-            if not any(ign in a.lower() for ign in ("mock_", "test_", "motionarray"))
+            if not any(ign in a.lower() for ign in ("mock_", "test_"))
         ]
     if "usage_by_tenant" in quota_overview:
         quota_overview["usage_by_tenant"] = [

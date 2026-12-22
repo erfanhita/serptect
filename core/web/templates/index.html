@@ -321,6 +321,7 @@
 <p data-i18n="ui.k091">Live summary of page architecture, keywords, site audits, and deliverables</p>
 </div>
 <div class="view-actions">
+<button class="btn btn-primary btn-sm" id="btnDashRunFirstCrawl" type="button">Run First Crawl →</button>
 <span class="badge-status active" data-i18n="ui.k092" id="dashActiveProjectBadge">Active Project</span>
 <span class="provenance-tag measured" id="dashProvenance">FIRST_PARTY_MEASURED</span>
 </div>
@@ -380,10 +381,12 @@
 <p data-i18n="ui.k110" id="kwArchitectureSubtitle">Structured site architecture segmented by page role, master keyword bank, and SEO title workbench</p>
 </div>
 <div class="view-actions">
+<button class="btn btn-primary btn-sm" id="btnImportKeywordsCsv" type="button">Import Keywords CSV</button>
 <a class="btn-sheet-link" download="" href="#" id="btnDlMasterMapXlsx">Master Map XLSX</a>
 <a class="btn-sheet-link" download="" href="#" id="btnDlBrandsXlsx" style="display:none;">Brands XLSX</a>
 <a class="btn-sheet-link" download="" href="#" id="btnDlBlogAuditXlsx">Blog Audit XLSX</a>
 </div>
+<div id="importedKeywordsStage" style="margin-bottom:14px;"></div>
 </div>
 <!-- Clean 3-Subtab Bar -->
 <div class="subtab-bar" role="tablist">
@@ -691,7 +694,7 @@
 <select aria-label="Filter target section" class="select-filter" data-i18n-aria-label="ui.k039" id="umRedSectionFilter">
 <option data-i18n="ui.k229" value="ALL">All Target Sections</option>
 <option data-i18n="ui.k230" value="SERVICES">Services (/services/)</option>
-<option data-i18n="ui.k231" value="BRANDS">Brands (/brands/)</option>
+<option data-i18n="ui.k231" value="BRANDS">Collections / Hubs</option>
 <option data-i18n="ui.k232" value="BLOG">Blog (/blog/)</option>
 <option data-i18n="ui.k233" value="PARTS">Products / Parts (/parts/)</option>
 <option data-i18n="ui.k234" value="PORTFOLIO">Portfolio (/portfolio/)</option>
@@ -750,7 +753,7 @@
 <div class="pill-filters" id="umNewPageSectionPills">
 <button class="pill-filter active" data-i18n="ui.k262" data-umsec="ALL" type="button">All Sections</button>
 <button class="pill-filter" data-i18n="ui.k230" data-umsec="SERVICES" type="button">Services (/services/)</button>
-<button class="pill-filter" data-i18n="ui.k263" data-umsec="BRANDS" type="button">Brand Hubs (/brands/)</button>
+<button class="pill-filter" data-i18n="ui.k263" data-umsec="BRANDS" type="button">Collections / Hubs</button>
 <button class="pill-filter" data-i18n="ui.k264" data-umsec="BLOG" type="button">New Articles (/blog/)</button>
 </div>
 <div class="filter-bar">
@@ -836,7 +839,7 @@
 <option data-i18n="ui.k262" value="ALL">All Sections</option>
 <option data-i18n="ui.k286" value="HOME">Homepage</option>
 <option data-i18n="ui.k230" value="SERVICES">Services (/services/)</option>
-<option data-i18n="ui.k231" value="BRANDS">Brands (/brands/)</option>
+<option data-i18n="ui.k231" value="BRANDS">Collections / Hubs</option>
 <option data-i18n="ui.k233" value="PARTS">Products / Parts (/parts/)</option>
 <option data-i18n="ui.k234" value="PORTFOLIO">Portfolio (/portfolio/)</option>
 <option data-i18n="ui.k232" value="BLOG">Blog (/blog/)</option>
@@ -983,7 +986,9 @@
 <button class="subtab-btn audit-subtab active" data-auditsub="pages" data-i18n="ui.k336" type="button">Content &amp; Page Pruning</button>
 <button class="subtab-btn audit-subtab" data-auditsub="technical" data-i18n="ui.k337" type="button">Technical SEO &amp; Crawl</button>
 <button class="subtab-btn audit-subtab" data-auditsub="tags" data-i18n="ui.k338" type="button">Tags &amp; Redirects</button>
+<button class="subtab-btn audit-subtab" id="auditToolkitTabBtn" data-auditsub="toolkit" type="button">Speed · Disavow · Monitor</button>
 </div>
+<div id="auditSub-toolkit" style="display:none;"></div>
 <!-- 3.1 Pages & Articles Audit (True Blog + Commercial Pages + Technical Traps) -->
 <div id="auditSub-pages">
 <div class="stats-grid">
@@ -1315,8 +1320,8 @@
 <div aria-label="Content brief categories" class="mode-switch-container" data-i18n-aria-label="ui.k064" id="briefCategoryTabs" role="tablist">
 <button class="btn-mode-tab active" data-briefcat="articles" type="button"><span data-i18n="ui.k116">Blog &amp; Articles (</span><span data-i18n="ui.k205" id="briefCatCount-articles">0</span>)</button>
 <button class="btn-mode-tab" data-briefcat="devices" type="button"><span data-i18n="ui.k448">Core Services &amp; Categories (</span><span data-i18n="ui.k205" id="briefCatCount-devices">0</span>)</button>
-<button class="btn-mode-tab" data-briefcat="brands" type="button"><span data-i18n="ui.k449">Brand Pages (</span><span data-i18n="ui.k205" id="briefCatCount-brands">0</span>)</button>
-<button class="btn-mode-tab" data-briefcat="device_brands" type="button"><span data-i18n="ui.k450">Category + Brand (</span><span data-i18n="ui.k205" id="briefCatCount-device_brands">0</span>)</button>
+<button class="btn-mode-tab" data-briefcat="brands" type="button"><span data-i18n="ui.k449">Collections / Hubs (</span><span data-i18n="ui.k205" id="briefCatCount-brands">0</span>)</button>
+<button class="btn-mode-tab" data-briefcat="device_brands" type="button"><span data-i18n="ui.k450">Sub-category Pages (</span><span data-i18n="ui.k205" id="briefCatCount-device_brands">0</span>)</button>
 <button class="btn-mode-tab" data-briefcat="landings" type="button"><span data-i18n="ui.k451">Other Landing Pages (</span><span data-i18n="ui.k205" id="briefCatCount-landings">0</span>)</button>
 </div>
 <div class="filter-bar" id="briefsFilterBar">
@@ -1555,8 +1560,8 @@
 </div>
 <div class="subtab-bar" role="tablist">
 <button class="subtab-btn settings-subtab active" data-i18n="ui.k522" data-setsub="projects" type="button">Projects</button>
-<button class="subtab-btn settings-subtab" data-i18n="ui.k523" data-setsub="gdrive" type="button">Google Drive Archive</button>
-<button class="subtab-btn settings-subtab" data-i18n="ui.k524" data-setsub="approvals" type="button">Approval Center</button>
+<button class="subtab-btn settings-subtab" data-i18n="ui.k523" data-setsub="gdrive" type="button">Google Drive Archive (Optional)</button>
+<button class="subtab-btn settings-subtab" data-i18n="ui.k524" data-setsub="approvals" type="button">Approval Center (Team)</button>
 <button class="subtab-btn settings-subtab" data-i18n="ui.k525" data-setsub="system" type="button">System Health &amp; Logs</button>
 </div>
 <!-- 6.1 Projects -->
@@ -2009,6 +2014,30 @@ In Google Search Console, open <strong>Performance → Export → Download CSV</
 <script src="/static/js/crawl_studio.js?v=20261212_i18n1"></script>
 <script src="/static/js/gsc_analytics.js?v=20261222_gsc_csv1"></script>
 <script src="/static/js/url_manager.js?v=20261212_i18n1"></script>
+<!-- Import Keywords CSV Modal -->
+<div class="modal-overlay" id="keywordsImportModal">
+<div class="modal-box">
+<div class="modal-header">
+<h3>Import Keywords CSV</h3>
+<button aria-label="Close" class="modal-close" data-close="keywordsImportModal" type="button">×</button>
+</div>
+<div class="modal-body">
+<p style="font-size:0.86rem; color:var(--text-secondary); margin-bottom:12px;">
+Upload any CSV export from <strong>Semrush</strong>, <strong>Ahrefs</strong>, <strong>Google Keyword Planner</strong>, <strong>KWFinder</strong>, <strong>Ubersuggest</strong>, or your own spreadsheet (EN/FA headers supported).
+</p>
+<div class="form-group">
+<label for="kwImportFileInput">CSV File</label>
+<input accept=".csv,.tsv,.txt" class="form-control" id="kwImportFileInput" type="file"/>
+</div>
+<div id="kwImportStatus" style="font-size:0.84rem; margin-top:8px;"></div>
+</div>
+<div class="modal-footer">
+<button class="btn btn-secondary btn-sm" data-close="keywordsImportModal" type="button">Cancel</button>
+<button class="btn btn-primary btn-sm" id="btnSubmitKeywordsCsv" type="button">Import Keywords</button>
+</div>
+</div>
+</div>
 <script src="/static/js/workboard_v2.js?v=20261212_i18n1"></script>
+<script src="/static/js/seo_toolkit.js?v=20261222_toolkit1"></script>
 </body>
 </html>
