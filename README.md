@@ -18,7 +18,7 @@ Stop paying annual per-seat fees for desktop crawlers or juggling 5 spreadsheets
 
 If SerpTect saves you an hour of audit work or catches a hidden SEO bug, please **give it a Star** so more developers and SEOs find this open-source crawler.
 
-[5-Layer Full Audit](#5-layer-full-site-audit-screaming-frog-parity) · [1-Prompt AI Setup](#let-your-ai-agent-set-up--run-serptect-1-prompt) · [Quick Start](#manual-quick-start-30-seconds) · [Comparison](#serptect-vs-paid-crawlers) · [Product Page](https://erfanhita.com/projects/serptect/) · [Support (USDT)](docs/SUPPORT.md)
+[More Than a Crawler](#more-than-a-crawler--full-local-seo-workspace) · [5-Layer Full Audit](#5-layer-full-site-audit-screaming-frog-parity) · [1-Prompt AI Setup](#let-your-ai-agent-set-up--run-serptect-1-prompt) · [Quick Start](#manual-quick-start-30-seconds) · [Comparison](#serptect-vs-paid-crawlers) · [Product Page](https://erfanhita.com/projects/serptect/) · [Support (USDT)](docs/SUPPORT.md)
 
 </div>
 
@@ -27,6 +27,23 @@ If SerpTect saves you an hour of audit work or catches a hidden SEO bug, please 
 <div align="center">
   <img src="./docs/screenshots/serptect-demo-en.gif" alt="SerpTect English FastAPI dashboard animated walkthrough: Overview, Keywords CSV and Page Architecture, Search Console CSV import, Speed/Disavow/Monitor toolkit, and Projects management" width="900" />
 </div>
+
+---
+
+## More Than a Crawler — Full Local SEO Workspace
+
+Crawling is only one slice of an SEO project. SerpTect brings the full workflow into one isolated local workspace per site, with zero annual subscriptions:
+
+| Area | What You Can Do |
+| :--- | :--- |
+| **Site Architecture & Keywords** | Import CSVs from Semrush, Ahrefs, Keyword Planner, KWFinder, or Ubersuggest, tag search intent, and map parent/child URLs to stop keyword cannibalization |
+| **Search Console (No OAuth)** | Upload `.zip`/`.csv` exports directly and keep real clicks, impressions, CTR, and position separate from estimates |
+| **Redirects & Site Migration** | Plan `301`/`410` redirects with inline overrides and export rules for Nginx, `.htaccess`, and Next.js plus `.xlsx`/`.docx`/`.md` specs |
+| **Article Auditing & Content Pruning** | Separate genuine blog posts from commercial or broken URLs so you know what to keep, merge (`301`), or remove (`410`) |
+| **Competitor Gaps & Content Briefs** | Analyze competitor topic gaps, read briefs straight in the dashboard, and export clean writer-ready `.docx` briefs (including RTL support) |
+| **5-Layer Crawl, Speed & Outbound 404s** | Run full-site crawls, mobile JS DOM diffs, broken external link checks (with source `Inlinks`), asset checks, and optional local Lighthouse CWV |
+| **Disavow, Monitoring & GEO** | Screen suspicious backlinks into safe `disavow.txt`, watch key URLs for regressions, and audit JSON-LD, `/llms.txt`, and 27 AI bots |
+| **AI Agents (95 MCP Tools)** | Connect Claude Code, Cursor, Antigravity, or Claude Desktop and load your own `SKILL.md` checklists read-only |
 
 ---
 
@@ -211,9 +228,9 @@ The container pre-loads the demo project and binds strictly to `http://127.0.0.1
 - **`core/cli.py`**: Unified `serptect` CLI (`full-audit`, `audit`, `speed`, `gsc`, `keywords`, `disavow`, `monitor`, `demo`, `delete`, `web`, `mcp`, `mcp-config`, `skills`, `version`).
 - **`core/crawler/`**: `FullSiteAuditPipeline`, SSRF-guarded `ScrapySeoEngine`, mobile-first `PlaywrightRendererPool`, `SiteOne` normalizer, `OutboundLinkChecker` (`lychee` + `httpx`), `LocalCwvAuditor` (Lighthouse CLI), PageRank graph (`pagerank.py`), `TechnicalIssueAuditor` (10 added Screaming Frog-parity rules), and `SchemaGeoAnalyzer`.
 - **`core/application/`**: `gsc_csv_importer.py`, `keywords_csv_importer.py`, `backlink_disavow.py`, `speed_audit.py`, `monitor_service.py`, `tenant_use_cases.py`, and reporting services.
-- **`core/keywords/` & `core/url_manager/`**: Deterministic intent classifier, clustering, structured URL-to-keyword mapping adapter (21-column page schema), `.xlsx` master workbook exporter, and Nginx / `.htaccess` / Next.js redirect synthesizer.
+- **`core/keywords/`, `core/url_manager/` & `core/content/`**: Deterministic intent classifier, clustering, structured URL-to-keyword mapping adapter (21-column page schema), `.xlsx` master workbook exporter, Nginx / `.htaccess` / Next.js redirect synthesizer, competitor content gap analyzer, and writer-ready RTL `.docx` brief builder.
 - **`core/security/` & `core/db/`**: Fail-closed `PathGuard`, `PreToolGuard`, and `PROD_DB_GUARD` isolating `tenants/<slug>/data/tenant_seo.db`.
-- **`core/web/` & `core/mcp_server.py`**: Bilingual EN/FA FastAPI dashboard (`108` routes, localhost-only default bind and CORS, `Full 5-Layer Audit` controls and exports) and `95`-tool self-documenting MCP server.
+- **`core/web/` & `core/mcp_server.py`**: Bilingual EN/FA FastAPI dashboard (`108` routes including article auditing/pruning, content briefs, URL migration, and `Full 5-Layer Audit`, localhost-only default bind and CORS) and `95`-tool self-documenting MCP server.
 
 Run the isolated verification suite locally:
 
