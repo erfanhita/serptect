@@ -4,22 +4,22 @@
 
 # سرپتکت (SerpTect)
 
-**ابزار سئو تکنیکال منبع‌باز، سرور MCP با ۹۴ ابزار و پنل وب فارسی/انگلیسی برای بررسی سئو سایت، مقایسه رندر جاوااسکریپت (DOM Diff)، معماری سایت و کیورد ریسرچ و آمادگی هوش مصنوعی (GEO). اجرای کامل روی سیستم خودتان.**
+**جایگزین رایگان و متن‌باز Screaming Frog، سرور MCP با ۹۵ ابزار سئو و پنل وب فارسی/انگلیسی. اجرای کامل ممیزی ۵ لایه کل سایت، بررسی لینک‌های شکسته خارجی، مقایسه رندر جاوااسکریپت (DOM Diff)، تست محلی Core Web Vitals، معماری سایت و آمادگی هوش مصنوعی (GEO) روی سیستم خودتان.**
 
 [**English**](../README.md) · **فارسی (Persian)**
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-234E5E.svg)](../LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](../pyproject.toml)
 [![CI](https://github.com/erfanhita/serptect/actions/workflows/ci.yml/badge.svg)](https://github.com/erfanhita/serptect/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Release-v1.2.0-1E5631.svg)](../CHANGELOG.md)
-[![MCP: 94 Tools](https://img.shields.io/badge/MCP-94_Tools-2563EB.svg)](#اتصال-و-اجرای-کامل-با-هوش-مصنوعی-در-۱-پرامپت)
+[![Release](https://img.shields.io/badge/Release-v1.3.0-1E5631.svg)](../CHANGELOG.md)
+[![MCP: 95 Tools](https://img.shields.io/badge/MCP-95_Tools-2563EB.svg)](#اتصال-و-اجرای-کامل-با-هوش-مصنوعی-در-۱-پرامپت)
 [![حمایت مالی: USDT BEP20](https://img.shields.io/badge/%D8%AD%D9%85%D8%A7%DB%8C%D8%AA_%D9%85%D8%A7%D9%84%DB%8C-USDT_BEP20-26A17B.svg)](./SUPPORT.md)
 
-به‌جای پرداخت اشتراک سالانه کرالرها و جابه‌جایی بین چند فایل اکسل، فقط یک پرامپت به هوش مصنوعی کدنویسی خود بدهید تا سرپتکت را نصب و متصل کند و تحلیل سئو سایت را روی سیستم خودتان شروع کند. اگر هم ترجیح می‌دهید مستقیم با ترمینال یا پنل وب کار کنید، همه‌چیز در چند ثانیه آماده است.
+به‌جای پرداخت اشتراک سالانه کرالرها و جابه‌جایی بین چند فایل اکسل، فقط یک پرامپت به هوش مصنوعی کدنویسی خود بدهید، در پنل وب روی دکمه **Full 5-Layer Audit** کلیک کنید یا دستور `serptect full-audit` را اجرا کنید تا یک فایل اکسل ۷ شیتی، گزارش Markdown و فایل JSON ساختارمند بگیرید.
 
 اگر این ابزار سئو زمان ممیزی شما را کم کرد یا خطای پنهانی پیدا کرد، با زدن **Star** به دیده‌شدن پروژه کمک کنید.
 
-[شروع با ۱ پرامپت هوش مصنوعی](#اتصال-و-اجرای-کامل-با-هوش-مصنوعی-در-۱-پرامپت) · [تصاویر فارسی پنل](#تصاویر-فارسی-پنل-وب) · [شروع سریع دستی](#شروع-سریع-دستی-در-۳۰-ثانیه) · [صفحه محصول در سایت](https://erfanhita.com/fa/projects/serptect/) · [حمایت مالی (USDT)](./SUPPORT.md)
+[ممیزی ۵ لایه کل سایت](#ممیزی-۵-لایه-کل-سایت-در-نسخه-v130) · [شروع با ۱ پرامپت هوش مصنوعی](#اتصال-و-اجرای-کامل-با-هوش-مصنوعی-در-۱-پرامپت) · [تصاویر فارسی پنل](#تصاویر-فارسی-پنل-وب) · [شروع سریع دستی](#شروع-سریع-دستی-در-۳۰-ثانیه) · [صفحه محصول در سایت](https://erfanhita.com/fa/projects/serptect/) · [حمایت مالی (USDT)](./SUPPORT.md)
 
 </div>
 
@@ -31,9 +31,28 @@
 
 ---
 
+## ممیزی ۵ لایه کل سایت در نسخه v1.3.0
+
+در نسخه **v1.3.0**، خط لوله `FullSiteAuditPipeline` پنج لایه بررسی فنی را در یک دستور (`serptect full-audit`)، یک دکمه در پنل Crawl Studio (**Full 5-Layer Audit**) و یک ابزار MCP (`run_full_site_audit`) ترکیب می‌کند:
+
+| لایه | موتور | چه مواردی بررسی می‌شود؟ | وضعیت وابستگی |
+| :--- | :--- | :--- | :--- |
+| **۱. کرال پایه** | `ScrapySeoEngine` | کد وضعیت HTTP، ریدایرکت و Meta Refresh، کنونیکال، `hreflang`، عرض پیکسلی تایتل و متا، Mixed Content، بهداشت URL، صفحات تکراری SimHash، PageRank داخلی و صفحات یتیم | داخلی (`[crawler]`) |
+| **۲. رندر جاوااسکریپت و موبایل** | `PlaywrightRendererPool` | مقایسه کامل HTML خام با DOM رندرشده (بدون برش ۲۵۰ کیلوبایت)، شبیه‌سازی موبایل، خطاهای کنسول جاوااسکریپت و فایل‌های CSS/JS مسدودشده در `robots.txt` برای Googlebot | داخلی (`[browser]`) |
+| **۳. فایل‌های ثابت و زیرساخت** | `SiteOne Crawler` | خطای ۴۰۴ تصاویر و اسکریپت‌ها، تصاویر سنگین بالای `100 KB`، باندل‌های JS/CSS بالای `250 KB`، فشرده‌سازی Brotli/gzip، هدرهای کش و SSL | باینری اختیاری |
+| **۴. لینک‌های شکسته خارجی** | `lychee` (Rust) یا `httpx` | بررسی هم‌زمان لینک‌های خروجی همراه با لیست صفحات مبدا (`Inlinks`) و تفکیک لینک خراب واقعی (`404`/`5xx`) از محدودیت WAF ربات‌ها (`403`/`429`/`999`) | داخلی `httpx` (`lychee` اختیاری) |
+| **۵. GEO و Core Web Vitals** | `SchemaGeoAnalyzer` + `Lighthouse` | اعتبار اسکیما `JSON-LD`، فایل `llms.txt`، وضعیت ۲۷ ربات هوش مصنوعی و سنجش محلی `LCP`، `CLS`، `TBT`، `FCP` و `TTFB` بدون نیاز به کلید API و سهمیه | GEO داخلی (`lighthouse` اختیاری) |
+
+در پایان هر اجرا سه خروجی محلی ساخته می‌شود:
+- **`audit_report.xlsx`** — اکسل ۷ شیتی (`Executive Summary`، `Issues Summary`، `All Pages`، `All Findings`، `Outbound Links`، `Assets & Images` و `CWV & Templates`).
+- **`audit_report.md`** — خلاصه اولویت‌بندی‌شده برای ارسال مستقیم به تیم فنی.
+- **`audit_report.json`** — خروجی ساختارمند (`schema_version: "1.0"`، `deck_ready: true` و `slide_cards`) برای اتوماسیون و گزارش‌سازی.
+
+---
+
 ## اتصال و اجرای کامل با هوش مصنوعی در ۱ پرامپت
 
-سرپتکت روی سرور MCP (Model Context Protocol) خود **۹۴ ابزار** به‌همراه راهنمای داخلی (`SERPTECT_MCP_INSTRUCTIONS`) و ابزار `get_ai_quickstart_guide` دارد. به همین دلیل وقتی **Claude Code**، **Google Antigravity**، **Cursor** یا **Claude Desktop** را به سرپتکت وصل می‌کنید، هوش مصنوعی بدون نیاز به توضیح اضافه می‌داند هر ابزار چه کاری انجام می‌دهد و قوانین اصالت داده (Data Provenance) را رعایت می‌کند.
+سرپتکت روی سرور MCP (Model Context Protocol) خود **۹۵ ابزار** به‌همراه راهنمای داخلی (`SERPTECT_MCP_INSTRUCTIONS`) و ابزار `get_ai_quickstart_guide` دارد. به همین دلیل وقتی **Claude Code**، **Google Antigravity**، **Cursor** یا **Claude Desktop** را به سرپتکت وصل می‌کنید، هوش مصنوعی بدون نیاز به توضیح اضافه می‌داند هر ابزار چه کاری انجام می‌دهد و قوانین اصالت داده (Data Provenance) را رعایت می‌کند.
 
 کافی است این یک پرامپت را داخل هوش مصنوعی خود بفرستید:
 
@@ -123,17 +142,20 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
 
-# 2. One-line technical SEO, Schema & GEO audit -> offline HTML + JSON report
+# 2. Full 5-layer site audit -> 7-tab Excel, Markdown & JSON report
+serptect full-audit https://example.org/ --out ./audit-out --max-urls 500
+
+# 3. One-line technical SEO, Schema & GEO audit -> offline HTML + JSON report
 serptect audit https://example.org/ --geo --html report.html --json report.json
 
-# 3. Speed check, GSC CSV/ZIP import, Keywords CSV import, Disavow & Monitor
+# 4. Speed check, GSC CSV/ZIP import, Keywords CSV import, Disavow & Monitor
 serptect speed https://example.org/
 serptect gsc import seo_demo_001 ~/Downloads/Performance.zip
 serptect keywords import seo_demo_001 ~/Downloads/keywords.csv
 serptect disavow ~/Downloads/backlinks.csv --out disavow.txt
 serptect monitor add seo_demo_001 https://your-site.com/ --cadence weekly
 
-# 4. Run demo project & launch Persian RTL Web UI (localhost only)
+# 5. Run demo project & launch Persian RTL Web UI (localhost only)
 serptect demo
 serptect web --lang fa --host 127.0.0.1 --port 8000
 ```
@@ -162,8 +184,8 @@ SERPTECT_DEFAULT_LANG=fa docker compose up --build
 
 ## معماری، تست‌های خودکار و مشارکت
 
-- **کد و تست‌ها:** هسته شامل **`170` ماژول داخل `core/`** (**`236` فایل پایتون** شامل `63` فایل تست)، **`101` مسیر FastAPI** و **`94` ابزار MCP** است.
-- **اجرای تست‌ها:** تمام **`332` تست `pytest`** روی دیتابیس‌های نمونه ایزوله اجرا می‌شوند و در GitHub Actions CI روی Python `3.11` و `3.12` پاس شده‌اند.
+- **کد و تست‌ها:** هسته شامل **`173` ماژول داخل `core/`** (**`243` فایل پایتون** شامل `63` فایل تست)، **`108` مسیر FastAPI** و **`95` ابزار MCP** است.
+- **اجرای تست‌ها:** تمام **`344` تست `pytest`** (به‌همراه `10` تست شرطی با باینری‌های اختیاری در `SERPTECT_TOOLS_DIR`) روی دیتابیس‌های نمونه ایزوله اجرا می‌شوند و در نبود ابزارهای اختیاری هم بدون خطا عقب‌نشینی (Fallback) می‌کنند. GitHub Actions CI روی Python `3.11` و `3.12` فعال است.
 - **امنیت و حریم خصوصی:** فایل‌های مشتریان، کلیدهای API، دیتابیس‌های محلی و اسکیل‌های شخصی در مخزن عمومی منتشر نشده‌اند. تمام درخواست‌های شبکه از محافظ `SSRFGuard` عبور می‌کنند و اجرای پیش‌فرض پنل وب محدود به `127.0.0.1` است.
 
 برای مشارکت به [CONTRIBUTING.md](../CONTRIBUTING.md)، برای قوانین رفتار به [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) و برای تاریخچه تغییرات به [CHANGELOG.md](../CHANGELOG.md) مراجعه کنید.
@@ -173,7 +195,7 @@ SERPTECT_DEFAULT_LANG=fa docker compose up --build
 ## لینک‌ها و لایسنس
 
 - **لایسنس:** [Apache License 2.0](../LICENSE)
-- **توسعه‌دهنده:** [عرفان هیتا](https://erfanhita.com/fa/) · [صفحه محصول سرپتکت در سایت](https://erfanhita.com/fa/projects/serptect/) · [انتشار نسخه v1.2.0](https://github.com/erfanhita/serptect/releases/tag/v1.2.0)
+- **توسعه‌دهنده:** [عرفان هیتا](https://erfanhita.com/fa/) · [صفحه محصول سرپتکت در سایت](https://erfanhita.com/fa/projects/serptect/) · [انتشار نسخه v1.3.0](https://github.com/erfanhita/serptect/releases/tag/v1.3.0)
 
 ---
 

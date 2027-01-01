@@ -12,6 +12,7 @@ import shutil
 import threading
 import time
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -77,20 +78,24 @@ class PlaywrightRendererPool:
     @staticmethod
     def compare_raw_vs_rendered(
         url: str,
-        raw_html: str,
-        rendered_html: str,
+        raw_html: str = "",
+        rendered_html: str = "",
         base_domain: str = "",
+        raw_page: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Compares static Raw HTML against Playwright Rendered DOM using the exact same
         canonical SEO extractor (excludes SVG titles, resolves <base>, extracts canonical/robots/H1-H6/links/schemas).
+        When a pre-extracted `raw_page` (parsed from the full untruncated HTTP response) is provided,
+        it is used directly to avoid both re-parsing overhead and false-positive JS diffs on large (>250 KB) pages.
         """
         from core.crawler.engines.scrapy_seo.extractor import extract_page_signals
 
-        raw_bytes = (raw_html or "").encode("utf-8", errors="replace")
-        ren_bytes = (rendered_html or "").encode("utf-8", errors="replace")
+        if raw_page is None:
+            raw_bytes = (raw_html or "").encode("utf-8", errors="replace")
+            raw_page, _ = extract_page_signals(url, 200, {"content-type": "text/html"}, raw_bytes, base_domain=base_domain)
 
-        raw_page, _ = extract_page_signals(url, 200, {"content-type": "text/html"}, raw_bytes, base_domain=base_domain)
+        ren_bytes = (rendered_html or "").encode("utf-8", errors="replace")
         ren_page, _ = extract_page_signals(url, 200, {"content-type": "text/html"}, ren_bytes, base_domain=base_domain)
 
         raw_links = set(raw_page.internal_links + raw_page.external_links)
@@ -173,6 +178,29 @@ class PlaywrightRendererPool:
             "data_provenance": DataProvenance.FIELD_OBSERVED.value,
         }
 
+    @staticmethod
+    def _load_origin_robots(origin: str, allow_localhost: bool = False) -> Any:
+        """Fetches same-origin robots.txt once and parses it with Protego for Googlebot subresource checks."""
+        if not origin:
+            return None
+        try:
+            parsed = urllib.parse.urlparse(origin)
+            host = parsed.hostname or ""
+            SSRFGuard.validate_domain_safety(host, allow_localhost=allow_localhost)
+            SSRFGuard.resolve_and_verify_ip(host, allow_localhost=allow_localhost)
+            from protego import Protego
+
+            req = urllib.request.Request(
+                f"{parsed.scheme}://{parsed.netloc}/robots.txt",
+                headers={"User-Agent": "Googlebot/2.1 (+http://www.google.com/bot.html)"},
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status == 200:
+                    return Protego.parse(resp.read().decode("utf-8", errors="replace"))
+        except Exception:
+            return None
+        return None
+
     async def render_urls(
         self,
         urls: List[str],
@@ -184,10 +212,15 @@ class PlaywrightRendererPool:
         block_assets: bool = True,
         recycle_every: int = 150,
         allow_localhost: bool = False,
+        raw_pages_map: Optional[Dict[str, Any]] = None,
+        mobile: bool = False,
+        check_robots_resources: bool = True,
     ) -> Dict[str, Dict[str, Any]]:
         """
         Renders a list of URLs using pooled Playwright Chromium contexts.
-        Returns a mapping `url -> render_result_dict` (including DOM diff if raw_html_map provided).
+        Captures JS console errors, uncaught page errors, failed requests, and CSS/JS resources
+        blocked by robots.txt for Googlebot. Supports desktop or mobile emulation.
+        Returns a mapping `url -> render_result_dict` (including DOM diff if raw_pages_map or raw_html_map provided).
         """
         if not urls:
             return {}
@@ -195,8 +228,19 @@ class PlaywrightRendererPool:
         from playwright.async_api import async_playwright
 
         raw_html_map = raw_html_map or {}
+        raw_pages_map = raw_pages_map or {}
         results: Dict[str, Dict[str, Any]] = {}
         launch_args = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
+
+        # Cache parsed robots.txt per origin for subresource blocking diagnostics
+        robots_cache: Dict[str, Any] = {}
+        if check_robots_resources:
+            for u in urls:
+                pu = urllib.parse.urlparse(u)
+                if pu.scheme in ("http", "https") and pu.netloc:
+                    origin = f"{pu.scheme}://{pu.netloc}"
+                    if origin not in robots_cache:
+                        robots_cache[origin] = self._load_origin_robots(origin, allow_localhost=allow_localhost)
 
         async with async_playwright() as p:
             # Process in chunks of `recycle_every` to bound Chromium memory growth
@@ -208,21 +252,91 @@ class PlaywrightRendererPool:
                 async def _render_one(target_url: str) -> None:
                     async with sem:
                         t0 = time.perf_counter()
-                        ctx = await browser.new_context(ignore_https_errors=False)
+                        ctx_kwargs: Dict[str, Any] = {"ignore_https_errors": False}
+                        if mobile:
+                            ctx_kwargs.update({
+                                "viewport": {"width": 390, "height": 844},
+                                "is_mobile": True,
+                                "has_touch": True,
+                                "user_agent": (
+                                    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
+                                    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                                ),
+                            })
+                        ctx = await browser.new_context(**ctx_kwargs)
                         page = await ctx.new_page()
+
+                        console_errors: List[str] = []
+                        page_errors: List[str] = []
+                        failed_requests: List[Dict[str, str]] = []
+                        blocked_by_robots: List[Dict[str, str]] = []
+                        blocked_seen: Set[str] = set()
+                        aborted_assets: Set[str] = set()
+
+                        parsed_target = urllib.parse.urlparse(target_url)
+                        target_origin = (
+                            f"{parsed_target.scheme}://{parsed_target.netloc}"
+                            if parsed_target.scheme in ("http", "https") and parsed_target.netloc
+                            else ""
+                        )
+                        origin_rp = robots_cache.get(target_origin)
+
+                        def _on_console(msg) -> None:
+                            if msg.type != "error" or len(console_errors) >= 25:
+                                return
+                            txt = (msg.text or "")[:300]
+                            loc_url = (msg.location or {}).get("url") if isinstance(msg.location, dict) else ""
+                            if loc_url and loc_url in aborted_assets:
+                                return
+                            if block_assets and "net::ERR_FAILED" in txt and aborted_assets:
+                                return
+                            console_errors.append(txt)
+
+                        page.on("console", _on_console)
+                        page.on(
+                            "pageerror",
+                            lambda err: page_errors.append(str(err)[:300]) if len(page_errors) < 25 else None,
+                        )
+                        page.on(
+                            "requestfailed",
+                            lambda req: failed_requests.append({
+                                "url": req.url,
+                                "resource_type": req.resource_type,
+                                "failure": str(req.failure or ""),
+                            })
+                            if (req.url not in aborted_assets and len(failed_requests) < 30)
+                            else None,
+                        )
 
                         async def _route_handler(route):
                             req = route.request
-                            if block_assets and req.resource_type in ("image", "media", "font", "stylesheet"):
+                            req_url = req.url
+                            res_type = req.resource_type
+                            if (
+                                origin_rp is not None
+                                and res_type in ("script", "stylesheet", "xhr", "fetch", "image")
+                                and req_url.startswith(target_origin)
+                                and req_url not in blocked_seen
+                            ):
+                                try:
+                                    if not origin_rp.can_fetch(req_url, "Googlebot"):
+                                        blocked_seen.add(req_url)
+                                        blocked_by_robots.append({"url": req_url, "resource_type": res_type})
+                                except Exception:
+                                    pass
+
+                            if block_assets and res_type in ("image", "media", "font", "stylesheet"):
+                                aborted_assets.add(req_url)
                                 await route.abort()
                                 return
-                            parsed_r = urllib.parse.urlparse(req.url)
+                            parsed_r = urllib.parse.urlparse(req_url)
                             if parsed_r.scheme in ("http", "https"):
                                 host = parsed_r.hostname or ""
                                 try:
                                     SSRFGuard.validate_domain_safety(host, allow_localhost=allow_localhost)
                                     SSRFGuard.resolve_and_verify_ip(host, allow_localhost=allow_localhost)
                                 except SecurityCrawlerError:
+                                    aborted_assets.add(req_url)
                                     await route.abort()
                                     return
                             await route.continue_()
@@ -231,7 +345,6 @@ class PlaywrightRendererPool:
 
                         try:
                             # Upfront SSRF check for the target URL itself
-                            parsed_target = urllib.parse.urlparse(target_url)
                             if parsed_target.scheme in ("http", "https"):
                                 t_host = parsed_target.hostname or ""
                                 SSRFGuard.validate_domain_safety(t_host, allow_localhost=allow_localhost)
@@ -258,10 +371,15 @@ class PlaywrightRendererPool:
                             elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
 
                             diff_data = None
+                            raw_page = raw_pages_map.get(target_url)
                             raw_html = raw_html_map.get(target_url)
-                            if raw_html is not None:
+                            if raw_page is not None or raw_html is not None:
                                 diff_data = self.compare_raw_vs_rendered(
-                                    target_url, raw_html, rendered_html, base_domain=base_domain
+                                    target_url,
+                                    raw_html=raw_html or "",
+                                    rendered_html=rendered_html,
+                                    base_domain=base_domain,
+                                    raw_page=raw_page,
                                 )
                             else:
                                 from core.crawler.engines.scrapy_seo.extractor import extract_page_signals
@@ -275,12 +393,24 @@ class PlaywrightRendererPool:
                                 )
                                 diff_data = {"rendered_page": ren_page, "js_dependent": False, "issues": []}
 
+                            # Attach runtime diagnostics (console errors, blocked resources, device)
+                            diff_data["console_errors"] = console_errors
+                            diff_data["page_errors"] = page_errors
+                            diff_data["failed_requests"] = failed_requests
+                            diff_data["blocked_by_robots_resources"] = blocked_by_robots
+                            diff_data["emulated_device"] = "mobile" if mobile else "desktop"
+
                             results[target_url] = {
                                 "success": True,
                                 "url": target_url,
                                 "status_code": status_code,
                                 "rendered_html": rendered_html,
                                 "elapsed_ms": elapsed_ms,
+                                "emulated_device": "mobile" if mobile else "desktop",
+                                "console_errors": console_errors,
+                                "page_errors": page_errors,
+                                "failed_requests": failed_requests,
+                                "blocked_by_robots_resources": blocked_by_robots,
                                 "diff": diff_data,
                                 "data_provenance": DataProvenance.FIELD_OBSERVED.value,
                             }
@@ -319,6 +449,9 @@ class PlaywrightRendererPool:
         block_assets: bool = True,
         recycle_every: int = 150,
         allow_localhost: bool = False,
+        raw_pages_map: Optional[Dict[str, Any]] = None,
+        mobile: bool = False,
+        check_robots_resources: bool = True,
     ) -> Dict[str, Dict[str, Any]]:
         """
         Thread-safe synchronous wrapper. Works even when invoked inside an active
@@ -334,6 +467,9 @@ class PlaywrightRendererPool:
             block_assets=block_assets,
             recycle_every=recycle_every,
             allow_localhost=allow_localhost,
+            raw_pages_map=raw_pages_map,
+            mobile=mobile,
+            check_robots_resources=check_robots_resources,
         )
         try:
             asyncio.get_running_loop()

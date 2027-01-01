@@ -1,6 +1,6 @@
-# Connecting AI Agents & Custom Skills to SerpTect (94 MCP Tools)
+# Connecting AI Agents & Custom Skills to SerpTect (95 MCP Tools)
 
-SerpTect ships a self-documenting **Model Context Protocol (MCP)** server (`serptect mcp`) with **94 tools** and built-in operating instructions (`SERPTECT_MCP_INSTRUCTIONS`). When you connect **Claude Code**, **Google Antigravity**, **Cursor**, or **Claude Desktop**, your AI agent automatically reads every tool recipe, provenance tag rule, and tenant isolation boundary.
+SerpTect ships a self-documenting **Model Context Protocol (MCP)** server (`serptect mcp`) with **95 tools** and built-in operating instructions (`SERPTECT_MCP_INSTRUCTIONS`). When you connect **Claude Code**, **Google Antigravity**, **Cursor**, or **Claude Desktop**, your AI agent automatically reads every tool recipe, provenance tag rule, and tenant isolation boundary.
 
 ---
 
@@ -74,11 +74,12 @@ serptect skills init my-technical-checklist
 
 ---
 
-## 4. Key MCP Tools Highlight (94 Total)
+## 4. Key MCP Tools Highlight (95 Total)
 
 | Tool | Purpose |
 | :--- | :--- |
 | `get_ai_quickstart_guide` | Returns recipes, rules, and recommended first calls |
+| `run_full_site_audit` | Runs the 5-layer full-site audit (Scrapy, mobile Playwright DOM diff, optional SiteOne HTTP assets, `lychee`/`httpx` outbound 404s, GEO, and optional local Lighthouse CWV) |
 | `list_tenants` / `create_tenant` / `delete_project` | Manage isolated per-site SQLite workspaces (`delete_project` requires `confirm=True`) |
 | `list_installed_skills` / `get_skill_specification` | Discover and read your custom `SKILL.md` skills read-only |
 | `audit_single_url_geo` | SSRF-guarded technical SEO + JSON-LD + `/llms.txt` + 27 AI bot audit |

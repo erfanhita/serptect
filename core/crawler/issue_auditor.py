@@ -507,6 +507,104 @@ class TechnicalIssueAuditor:
                     p,
                 )
 
+        if p.js_diff:
+            console_errs = list(p.js_diff.get("console_errors") or []) + list(p.js_diff.get("page_errors") or [])
+            if console_errs:
+                add_finding(
+                    "TECH-JS-CONSOLE-ERR", "JAVASCRIPT", "JS_CONSOLE_ERRORS", "MEDIUM",
+                    p.url, 200,
+                    f"{len(console_errs)} JavaScript runtime/console error(s) detected during rendering: {console_errs[0][:140]}",
+                    "Inspect browser console errors and fix uncaught exceptions that may break rendering for Googlebot.",
+                    p,
+                )
+            blocked_res = list(p.js_diff.get("blocked_by_robots_resources") or [])
+            critical_blocked = [b for b in blocked_res if b.get("resource_type") in ("script", "stylesheet")]
+            if critical_blocked:
+                add_finding(
+                    "TECH-JS-BLOCKED-RES", "JAVASCRIPT", "BLOCKED_RESOURCE_BY_ROBOTS", "HIGH",
+                    p.url, 200,
+                    f"{len(critical_blocked)} critical CSS/JS resource(s) blocked by robots.txt for Googlebot (e.g. {critical_blocked[0].get('url')})",
+                    "Allow Googlebot to crawl CSS and JS files required to render page layout and content.",
+                    p,
+                )
+
+        # Mixed Content (HTTP subresources on HTTPS pages)
+        if parsed_u.scheme == "https":
+            mc_urls = list((p.schemas or {}).get("mixed_content_urls") or [])
+            for img in p.images or []:
+                src = (img.get("src") or "").strip() if isinstance(img, dict) else ""
+                if src.lower().startswith("http://") and src not in mc_urls:
+                    mc_urls.append(src)
+            if mc_urls:
+                add_finding(
+                    "TECH-MIXED-CONTENT", "SECURITY", "MIXED_CONTENT", "HIGH",
+                    p.url, 200,
+                    f"{len(mc_urls)} insecure HTTP resource(s) loaded on HTTPS page (e.g. {mc_urls[0]}): {p.url}",
+                    "Update all embedded image, script, stylesheet, and iframe URLs to HTTPS.",
+                    p,
+                )
+
+        # Meta Refresh redirect detection
+        meta_refresh = (p.schemas or {}).get("meta_refresh")
+        if meta_refresh:
+            add_finding(
+                "TECH-META-REFRESH", "REDIRECTS", "META_REFRESH_REDIRECT", "MEDIUM",
+                p.url, 200,
+                f"HTML <meta http-equiv='refresh'> directive detected ('{meta_refresh[:80]}'): {p.url}",
+                "Replace meta refresh redirects with server-side HTTP 301 redirects.",
+                p,
+            )
+
+        # Mobile Viewport & OpenGraph checks on Indexable HTML pages
+        if p.indexability == "Indexable":
+            if not p.viewport and (p.lang or p.charset or "opengraph" in (p.schemas or {})):
+                add_finding(
+                    "TECH-VIEWPORT-MISSING", "MOBILE", "MISSING_VIEWPORT", "MEDIUM",
+                    p.url, 200,
+                    f"Missing <meta name='viewport'> tag on indexable page: {p.url}",
+                    "Add <meta name='viewport' content='width=device-width, initial-scale=1'> for mobile-first indexing.",
+                    p,
+                )
+            if "opengraph" in (p.schemas or {}):
+                og_list = p.schemas.get("opengraph") or []
+                og_merged = og_list[0] if (og_list and isinstance(og_list[0], dict)) else {}
+                if not og_merged.get("og:title") and not og_merged.get("og:description"):
+                    add_finding(
+                        "TECH-OG-MISSING", "SOCIAL", "MISSING_OPENGRAPH", "LOW",
+                        p.url, 200,
+                        f"Missing core OpenGraph tags (og:title / og:description) on page: {p.url}",
+                        "Add og:title, og:description, og:image, and og:url tags for clean social sharing previews.",
+                        p,
+                    )
+
+            # URL Hygiene checks (Screaming Frog URL tab parity)
+            if len(p.url) > 115:
+                add_finding(
+                    "TECH-URL-LONG", "URL_HYGIENE", "URL_TOO_LONG", "LOW",
+                    p.url, 200,
+                    f"URL length exceeds 115 characters ({len(p.url)} chars): {p.url}",
+                    "Keep canonical URLs concise, readable, and under ~115 characters where practical.",
+                    p,
+                )
+            # Strip percent-encoded hex escapes (%D8, %A7) before checking ASCII uppercase
+            path_no_pct = re.sub(r"%[0-9A-Fa-f]{2}", "", parsed_u.path or "")
+            if any("A" <= ch <= "Z" for ch in path_no_pct):
+                add_finding(
+                    "TECH-URL-UPPERCASE", "URL_HYGIENE", "URL_UPPERCASE_CHARS", "LOW",
+                    p.url, 200,
+                    f"URL path contains uppercase characters (duplicate-URL risk on case-sensitive hosts): {p.url}",
+                    "Standardize URL slugs to lowercase and 301-redirect uppercase variants.",
+                    p,
+                )
+            if "_" in path_no_pct and not path_no_pct.startswith("/_"):
+                add_finding(
+                    "TECH-URL-UNDERSCORE", "URL_HYGIENE", "URL_CONTAINS_UNDERSCORE", "LOW",
+                    p.url, 200,
+                    f"URL path uses underscores instead of hyphens: {p.url}",
+                    "Use hyphens (-) rather than underscores (_) as word separators in new URL slugs.",
+                    p,
+                )
+
         if p.crawl_depth > 3 and p.indexability == "Indexable":
             add_finding(
                 "TECH-DEEP-PAGE", "ARCHITECTURE", "DEEP_CRAWL_DEPTH", "LOW",
@@ -743,6 +841,7 @@ class TechnicalIssueAuditor:
         broken_link_seen: Set[Tuple[str, str]] = set()
         redir_link_seen: Set[Tuple[str, str]] = set()
         generic_anchor_seen: Set[Tuple[str, str]] = set()
+        nofollow_internal_seen: Set[Tuple[str, str]] = set()
         for edge in links:
             if not edge.is_internal:
                 continue
@@ -766,6 +865,15 @@ class TechnicalIssueAuditor:
                         edge.source_url, tgt.status_code,
                         f"Internal link points to redirecting URL ({tgt.status_code}) from {edge.source_url} to {edge.target_url}",
                         "Update the link href directly to the final destination URL.",
+                        src_page,
+                    )
+                elif edge.is_nofollow and tgt.status_code == 200 and tgt.indexability == "Indexable" and key not in nofollow_internal_seen:
+                    nofollow_internal_seen.add(key)
+                    add_finding(
+                        "TECH-INLINK-NOFOLLOW", "INTERNAL_LINKING", "INTERNAL_NOFOLLOW_LINK", "MEDIUM",
+                        edge.source_url, 200,
+                        f"Internal link uses rel='nofollow' to indexable page ({edge.target_url}) from {edge.source_url}",
+                        "Remove rel='nofollow' from internal links pointing to indexable pages to preserve internal PageRank flow.",
                         src_page,
                     )
             if (edge.anchor_text or "").strip().lower() in _GENERIC_ANCHORS and key not in generic_anchor_seen:

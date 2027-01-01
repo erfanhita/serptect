@@ -20,6 +20,9 @@ from .crawler_manager import CrawlerManager, CrawlerEngineType
 from .schema_geo_analyzer import SchemaGeoAnalyzer
 from .pagerank import InternalPageRankAnalyzer
 from .crawl4ai_adapter import Crawl4AiAdapter
+from .outbound_link_checker import OutboundLinkChecker, OutboundCheckReport, OutboundLinkIssue
+from .cwv_auditor import LocalCwvAuditor, CwvAuditReport, CwvPageResult
+from .full_site_audit_pipeline import FullSiteAuditPipeline, FullSiteAuditResult
 
 __all__ = [
     "SitemapParser",
@@ -52,4 +55,12 @@ __all__ = [
     "SchemaGeoAnalyzer",
     "InternalPageRankAnalyzer",
     "Crawl4AiAdapter",
+    "OutboundLinkChecker",
+    "OutboundCheckReport",
+    "OutboundLinkIssue",
+    "LocalCwvAuditor",
+    "CwvAuditReport",
+    "CwvPageResult",
+    "FullSiteAuditPipeline",
+    "FullSiteAuditResult",
 ]

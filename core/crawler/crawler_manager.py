@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core.crawler.crawler_engine import ControlledCrawler
+from core.crawler.cwv_auditor import LocalCwvAuditor
+from core.crawler.outbound_link_checker import OutboundLinkChecker
 from core.crawler.engines.playwright_renderer import PlaywrightRendererPool
 from core.crawler.engines.screaming_frog import (
     ScreamingFrogAdapter,
@@ -71,6 +73,8 @@ class CrawlerManager:
         sf_health = self.sf_adapter.check_health()
         siteone_health = self.siteone_adapter.check_health()
         pw_health = PlaywrightRendererPool.check_health()
+        outbound_health = OutboundLinkChecker(workspace_root=self.workspace_root).check_health()
+        cwv_health = LocalCwvAuditor(workspace_root=self.workspace_root).check_health()
 
         engines = {
             CrawlerEngineType.SCRAPY_SEO: {
@@ -148,6 +152,8 @@ class CrawlerManager:
         return {
             "default_engine": CrawlerEngineType.DEFAULT,
             "playwright_renderer": pw_health,
+            "outbound_checker": outbound_health,
+            "cwv_auditor": cwv_health,
             "engines": engines,
         }
 

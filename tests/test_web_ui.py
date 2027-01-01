@@ -508,4 +508,29 @@ def test_bilingual_ui_defaults_and_switching(monkeypatch):
     assert '"ui.k001"' in res_dom.text
 
 
+def test_full_site_audit_web_endpoints():
+    """Verify Crawl Studio exposes v1.3.0 outbound/CWV engine cards and safe full-audit routes."""
+    res_chk = client.get(f"/api/v1/projects/{ACTIVE_TENANT}/technical/checks")
+    assert res_chk.status_code == 200
+    chk = res_chk.json()
+    assert "outbound_checker" in chk
+    assert "cwv_auditor" in chk
+    assert "outbound_link_checker" in chk.get("detectors", {})
+    assert "local_cwv_auditor" in chk.get("detectors", {})
+
+    res_latest = client.get(f"/api/v1/projects/{ACTIVE_TENANT}/technical/full-audit/latest")
+    assert res_latest.status_code == 200
+    assert res_latest.json().get("status") in ("EMPTY", "SUCCESS")
+
+    res_dl_missing = client.get(f"/api/v1/projects/{ACTIVE_TENANT}/technical/full-audit/download?format=xlsx")
+    assert res_dl_missing.status_code in (200, 404)
+
+    res_dl_bad_fmt = client.get(f"/api/v1/projects/{ACTIVE_TENANT}/technical/full-audit/download?format=env")
+    assert res_dl_bad_fmt.status_code == 422
+
+    res_trav = client.get("/api/v1/projects/../../etc/technical/full-audit/latest")
+    assert res_trav.status_code in (403, 404)
+
+
+
 

@@ -2,23 +2,23 @@
 
 # SerpTect
 
-**Free, open-source Python CLI, 94-tool MCP server, and bilingual EN/FA web dashboard for technical SEO audits, JavaScript DOM diffs, site architecture & keyword mapping, and AI/GEO readiness. Runs 100% locally.**
+**Free, open-source Screaming Frog alternative, 95-tool SEO MCP server, and bilingual EN/FA web dashboard. Run a 5-layer full-site technical SEO audit, outbound 404 check, JS DOM diff, local Lighthouse Core Web Vitals, site architecture map, and AI/GEO audit on your own machine.**
 
 **English** · [**فارسی (Persian)**](docs/README.fa.md)
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-234E5E.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 [![CI](https://github.com/erfanhita/serptect/actions/workflows/ci.yml/badge.svg)](https://github.com/erfanhita/serptect/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Release-v1.2.0-1E5631.svg)](CHANGELOG.md)
-[![MCP: 94 Tools](https://img.shields.io/badge/MCP-94_Tools-2563EB.svg)](#let-your-ai-agent-set-up--run-serptect-1-prompt)
+[![Release](https://img.shields.io/badge/Release-v1.3.0-1E5631.svg)](CHANGELOG.md)
+[![MCP: 95 Tools](https://img.shields.io/badge/MCP-95_Tools-2563EB.svg)](#let-your-ai-agent-set-up--run-serptect-1-prompt)
 [![Web UI: EN / FA](https://img.shields.io/badge/Web_UI-FastAPI_EN%2FFA-009688.svg)](#english-dashboard-showcase)
 [![Support: USDT BEP20](https://img.shields.io/badge/Support-USDT_BEP20-26A17B.svg)](docs/SUPPORT.md)
 
-Stop paying annual per-seat fees for desktop crawlers or juggling 5 spreadsheets per site. Give your AI coding agent one prompt to connect SerpTect, or run a single CLI command to get an offline HTML audit, Search Console stats, keyword CSV clustering, backlink disavow screening, speed diagnostics, and GEO bot checks.
+Stop paying annual per-seat fees for desktop crawlers or juggling 5 spreadsheets per site. Give your AI coding agent one prompt to connect SerpTect, click **Full 5-Layer Audit** inside the Crawl Studio web UI, or run `serptect full-audit` to export a 7-tab Excel workbook, Markdown summary, and structured JSON report.
 
-If SerpTect saves you an hour of audit work or finds a hidden SEO bug, please **give it a Star** so more developers and SEOs discover it.
+If SerpTect saves you an hour of audit work or catches a hidden SEO bug, please **give it a Star** so more developers and SEOs find this open-source crawler.
 
-[1-Prompt AI Setup](#let-your-ai-agent-set-up--run-serptect-1-prompt) · [Screenshots](#english-dashboard-showcase) · [Manual Quick Start](#manual-quick-start-30-seconds) · [Comparison](#serptect-vs-paid-crawlers) · [Product Page](https://erfanhita.com/projects/serptect/) · [Support (USDT)](docs/SUPPORT.md)
+[5-Layer Full Audit](#5-layer-full-site-audit-screaming-frog-parity) · [1-Prompt AI Setup](#let-your-ai-agent-set-up--run-serptect-1-prompt) · [Quick Start](#manual-quick-start-30-seconds) · [Comparison](#serptect-vs-paid-crawlers) · [Product Page](https://erfanhita.com/projects/serptect/) · [Support (USDT)](docs/SUPPORT.md)
 
 </div>
 
@@ -30,11 +30,32 @@ If SerpTect saves you an hour of audit work or finds a hidden SEO bug, please **
 
 ---
 
+## 5-Layer Full-Site Audit (Screaming Frog Parity)
+
+Starting in **v1.3.0**, `FullSiteAuditPipeline` combines 5 crawl and diagnostic layers into one command, one Web UI button (**Full 5-Layer Audit** in Crawl Studio), and one MCP tool (`run_full_site_audit`).
+
+| Layer | Engine | What It Checks | Dependency |
+| :--- | :--- | :--- | :--- |
+| **1. Backbone Crawl** | `ScrapySeoEngine` | Status codes, redirects, meta refresh, canonicals, `hreflang`, title/meta pixel width, mixed content, URL hygiene, SimHash duplicates, PageRank & orphans | Built-in (`[crawler]`) |
+| **2. JS & Mobile Check** | `PlaywrightRendererPool` | Raw HTML vs. rendered DOM diff (no 250 KB truncation), mobile emulation, JS console errors, CSS/JS blocked by `robots.txt` for Googlebot | Built-in (`[browser]`) |
+| **3. Assets & Infra** | `SiteOne Crawler` | Static asset 404s, oversized images (>100 KB), heavy JS/CSS bundles (>250 KB), Brotli/gzip compression, cache headers, SSL & security headers | Optional binary |
+| **4. Outbound 404s** | `lychee` Rust CLI or `httpx` | Concurrent external link checks mapped back to source `Inlinks`; separates broken (`404`/`5xx`) from bot-gated WAF codes (`403`/`429`/`999`) | Built-in `httpx` (optional `lychee`) |
+| **5. GEO & Core Web Vitals** | `SchemaGeoAnalyzer` + `Lighthouse` | JSON-LD `@graph`, `/llms.txt`, 27 AI bots, plus mobile/desktop `LCP`, `CLS`, `TBT`, `FCP`, `TTFB` with zero PageSpeed API quota | GEO built-in (optional `lighthouse`) |
+
+Every run writes three local deliverables into your chosen output folder:
+- **`audit_report.xlsx`** — 7 tabs: `Executive Summary`, `Issues Summary`, `All Pages`, `All Findings`, `Outbound Links`, `Assets & Images`, and `CWV & Templates`.
+- **`audit_report.md`** — concise prioritized report ready to paste into GitHub issues or developer tickets.
+- **`audit_report.json`** — structured output (`schema_version: "1.0"`, `deck_ready: true`, `slide_cards`) for downstream automation or report decks.
+
+For example, suppose you run `serptect full-audit https://example.org/ --out ./audit-out` on a 44-page static site. With the optional binaries installed, SerpTect checks all 44 HTML pages, builds the link graph, scans external URLs with source `Inlinks`, flags images over 100 KB, tests AI bot rules across 27 crawlers, and audits template Core Web Vitals locally in roughly 1 minute with zero API keys.
+
+---
+
 ## Let Your AI Agent Set Up & Run SerpTect (1 Prompt)
 
-SerpTect ships **94 MCP tools** with built-in operating instructions (`SERPTECT_MCP_INSTRUCTIONS`) and a `get_ai_quickstart_guide` tool. Connect **Claude Code**, **Google Antigravity**, **Cursor**, or **Claude Desktop**, and the agent automatically learns every tool, provenance rule, and workflow. You do not need to explain SerpTect internals.
+SerpTect ships **95 MCP tools** with built-in operating instructions (`SERPTECT_MCP_INSTRUCTIONS`) and a `get_ai_quickstart_guide` tool. Connect **Claude Code**, **Google Antigravity**, **Cursor**, or **Claude Desktop**, and the agent learns every tool, provenance rule, and workflow automatically. You do not have to explain SerpTect internals.
 
-Paste this single prompt into your AI coding agent:
+Paste this prompt into your AI coding agent:
 
 ```text
 Clone https://github.com/erfanhita/serptect.git into ./serptect, create a Python venv,
@@ -48,8 +69,8 @@ GEO / AI bot, and page speed audit with exact data_provenance labels.
 
 What happens next?
 - Your agent installs the lightweight core (`pip install -e .`) in seconds without heavy Chromium or PDF binaries.
-- It registers the MCP server using exact local paths and keeps every site isolated in `tenants/<slug>/data/tenant_seo.db`.
-- It reads your own `SKILL.md` rules in read-only mode, runs real audits through `SSRFGuard`, and returns prioritized fixes tagged with honest provenance (`FIRST_PARTY_MEASURED`, `FIELD_OBSERVED`, `USER_IMPORTED`, `THIRD_PARTY_ESTIMATE`, or `MODEL_HYPOTHESIS`).
+- It registers the SEO MCP server using local paths and keeps every site isolated in `tenants/<slug>/data/tenant_seo.db`.
+- It reads your own `SKILL.md` rules read-only, runs real checks through `SSRFGuard`, and returns prioritized fixes tagged with honest provenance (`FIRST_PARTY_MEASURED`, `FIELD_OBSERVED`, `USER_IMPORTED`, `THIRD_PARTY_ESTIMATE`, or `MODEL_HYPOTHESIS`).
 
 ### Manual MCP Config Generator (One Command)
 
@@ -95,18 +116,33 @@ cd serptect
 python3 -m venv .venv
 source .venv/bin/activate
 
-# Fast core install: CLI + FastAPI Web UI + 94-tool MCP server
+# Fast core install: CLI + FastAPI Web UI + 95-tool MCP server
 pip install -e .
 
-# Optional extras for Scrapy crawling, Playwright DOM diffing, ML clustering, or PDF export:
+# Optional extras for Scrapy crawling, Playwright DOM diffing, ML clustering, or tests:
 # pip install -e ".[crawler,browser,analytics,dev]"
 # playwright install chromium
 ```
 
-### 2. Run One-Line Real-World SEO Commands
+### 2. Optional Speed Boosters (Zero-Quota Binaries)
+
+SerpTect runs full-site audits out of the box with Scrapy, Playwright, and its built-in async `httpx` link checker. To turn on Rust speed checks and local Google Lighthouse Core Web Vitals, install any of these optional Apache-2.0 / MIT tools on your system `PATH` or point `SERPTECT_TOOLS_DIR` to a folder containing them:
 
 ```bash
-# Technical SEO + Schema/JSON-LD + /llms.txt + 27 AI bots -> offline HTML & JSON report
+export SERPTECT_TOOLS_DIR=/path/to/tools
+# Expected optional layout (or simply put them in PATH):
+#   $SERPTECT_TOOLS_DIR/lychee/lychee                                   # Apache-2.0 Rust broken link checker
+#   $SERPTECT_TOOLS_DIR/siteone-crawler/siteone-crawler/siteone-crawler # MIT HTTP asset & header auditor
+#   $SERPTECT_TOOLS_DIR/lighthouse/node_modules/.bin/lighthouse         # Apache-2.0 local CWV CLI (uses Playwright Chromium)
+```
+
+### 3. Run One-Line Real-World SEO Commands
+
+```bash
+# 5-layer full-site crawl -> 7-tab Excel, Markdown, and deck-ready JSON
+serptect full-audit https://example.org/ --out ./audit-out --max-urls 500
+
+# Single-URL technical SEO + Schema/JSON-LD + /llms.txt + 27 AI bots -> offline HTML & JSON
 serptect audit https://example.org/ --geo --html report.html --json report.json
 
 # TTFB, HTML weight, gzip/br compression, render-blocking JS, and CLS image checks
@@ -128,16 +164,16 @@ serptect monitor add seo_demo_001 https://your-site.com/ --cadence weekly
 serptect monitor run seo_demo_001
 ```
 
-### 3. Launch the Demo & Bilingual Web UI (or Remove Demo Anytime)
+### 4. Launch the Demo & Bilingual Web UI (or Remove Demo Anytime)
 
 ```bash
 serptect demo
 serptect web --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000`. **`DemoTech Store (seo_demo_001)`** loads immediately with sample findings, keyword clusters, and architecture rows. Click **`Delete Demo`** in **Settings → Projects** (or run `serptect delete seo_demo_001 --yes`) when you are ready to work only on your own sites.
+Open `http://127.0.0.1:8000`. **`DemoTech Store (seo_demo_001)`** loads immediately with sample findings, keyword clusters, and architecture rows. Click **`Delete Demo`** in **Settings → Projects** (or run `serptect delete seo_demo_001 --yes`) when you want to keep only your own sites.
 
-### 4. Docker (One Command)
+### 5. Docker (One Command)
 
 ```bash
 docker compose up --build
@@ -147,30 +183,21 @@ The container pre-loads the demo project and binds strictly to `http://127.0.0.1
 
 ---
 
-## Real-World SEO Example (Zero Config)
-
-For example, suppose you run `serptect audit https://your-site.com/ --geo --html report.html`. In under 3 seconds, SerpTect checks:
-- HTTP status and multi-hop `301`/`302` redirect chains.
-- Desktop title pixel width (`<= 580 px`) and meta description pixel width (`<= 920 px`).
-- Canonical URLs, `<h1>` structure, internal/external links, and images missing `alt` text.
-- JSON-LD `@graph`, OpenGraph, Microdata, `/llms.txt` validity, and `robots.txt` rules across **27 AI crawlers** (`GPTBot`, `OAI-SearchBot`, `ClaudeBot`, `PerplexityBot`, and 23 others).
-- Every finding is written to a zero-CDN standalone HTML file you can email directly to a developer or client.
-
----
-
 ## SerpTect vs. Paid Crawlers
 
-| Capability | Screaming Frog (Paid) | Sitebulb (Paid) | SerpTect v1.2.0 (Apache 2.0) |
+| Capability | Screaming Frog (Paid) | Sitebulb (Paid) | SerpTect v1.3.0 (Apache 2.0) |
 | :--- | :---: | :---: | :---: |
 | **License & Price** | Annual per-seat fee | Annual per-seat fee | **Free / Apache 2.0** |
-| **1-Prompt AI Agent Setup (MCP)** | No | No | **94 self-documenting MCP tools** |
+| **5-Layer Audit + 7-Tab Excel Export** | Desktop tabs/CSV | Paid desktop UI | **Built-in (`serptect full-audit`)** |
+| **Outbound Broken Links + Inlinks** | Built-in | Built-in | **Built-in `httpx` / optional `lychee`** |
+| **Local Core Web Vitals (No API Quota)** | PSI API key | PSI API key | **Optional local Lighthouse CLI** |
+| **1-Prompt AI Agent Setup (MCP)** | No | No | **95 self-documenting MCP tools** |
 | **Custom `SKILL.md` Rules Support** | No | No | **Read-only via `SERPTECT_GLOBAL_SKILLS_DIR`** |
 | **GSC CSV/ZIP Import (No OAuth)** | API only | API only | **Built-in Web UI, CLI & MCP** |
 | **Keywords CSV Import + Intent Tagging** | Manual sheets | Manual sheets | **Built-in (5 presets + EN/FA)** |
 | **Backlink Spam & Safe `disavow.txt`** | No | No | **Built-in (`serptect disavow`)** |
-| **Speed / CWV Readiness + Monitor** | PSI API config | Partial | **Built-in zero-key + optional PSI** |
-| **Raw HTML vs. Playwright DOM Diff** | JS render toggle | Chrome crawl | **Dual-layer SSRF-guarded** |
-| **Site Architecture & Keyword Mapping** | External sheets | External sheets | **Built-in parent/child URL map (zero cannibalization)** |
+| **Raw HTML vs. Playwright DOM Diff** | JS render toggle | Chrome crawl | **Full-document diff (no 250 KB cap)** |
+| **Site Architecture & Keyword Mapping** | External sheets | External sheets | **Built-in parent/child URL map** |
 | **GEO / `/llms.txt` / 27 AI Bots** | Custom extract | Limited | **Built-in `SchemaGeoAnalyzer`** |
 | **Isolated Per-Site SQLite WAL** | Project files | Local DB | **Strict `PathGuard` isolation** |
 | **Bilingual EN (LTR) / FA (RTL) UI** | English | English | **Live navbar toggle** |
@@ -179,14 +206,14 @@ For example, suppose you run `serptect audit https://your-site.com/ --geo --html
 
 ---
 
-## Architecture & Verification (`170` Core Modules · `101` Routes · `94` MCP Tools)
+## Architecture & Verification (`173` Core Modules · `108` Routes · `95` MCP Tools)
 
-- **`core/cli.py`**: Unified `serptect` CLI (`audit`, `speed`, `gsc`, `keywords`, `disavow`, `monitor`, `demo`, `delete`, `web`, `mcp`, `mcp-config`, `skills`, `version`).
-- **`core/crawler/`**: SSRF-guarded `Scrapy` crawler, `Playwright` DOM renderer, `Crawl4AI` adapter, internal PageRank & orphan graph (`pagerank.py`), redirect tracer, and `SchemaGeoAnalyzer`.
+- **`core/cli.py`**: Unified `serptect` CLI (`full-audit`, `audit`, `speed`, `gsc`, `keywords`, `disavow`, `monitor`, `demo`, `delete`, `web`, `mcp`, `mcp-config`, `skills`, `version`).
+- **`core/crawler/`**: `FullSiteAuditPipeline`, SSRF-guarded `ScrapySeoEngine`, mobile-first `PlaywrightRendererPool`, `SiteOne` normalizer, `OutboundLinkChecker` (`lychee` + `httpx`), `LocalCwvAuditor` (Lighthouse CLI), PageRank graph (`pagerank.py`), `TechnicalIssueAuditor` (10 added Screaming Frog-parity rules), and `SchemaGeoAnalyzer`.
 - **`core/application/`**: `gsc_csv_importer.py`, `keywords_csv_importer.py`, `backlink_disavow.py`, `speed_audit.py`, `monitor_service.py`, `tenant_use_cases.py`, and reporting services.
 - **`core/keywords/` & `core/url_manager/`**: Deterministic intent classifier, clustering, structured URL-to-keyword mapping adapter (21-column page schema), `.xlsx` master workbook exporter, and Nginx / `.htaccess` / Next.js redirect synthesizer.
 - **`core/security/` & `core/db/`**: Fail-closed `PathGuard`, `PreToolGuard`, and `PROD_DB_GUARD` isolating `tenants/<slug>/data/tenant_seo.db`.
-- **`core/web/` & `core/mcp_server.py`**: Bilingual EN/FA FastAPI dashboard (`101` routes, localhost-only default bind and CORS) and `94`-tool self-documenting MCP server.
+- **`core/web/` & `core/mcp_server.py`**: Bilingual EN/FA FastAPI dashboard (`108` routes, localhost-only default bind and CORS, `Full 5-Layer Audit` controls and exports) and `95`-tool self-documenting MCP server.
 
 Run the isolated verification suite locally:
 
@@ -195,7 +222,7 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-**`332 passed, 10 skipped`** across `63` test files (`236` Python files total), verified automatically on GitHub Actions CI for **Python 3.11 and 3.12**.
+**`344 passed, 10 skipped`** across `63` test files (`243` Python files total) when `SERPTECT_TOOLS_DIR` points to optional `lychee`, `SiteOne`, and `Lighthouse` binaries, with clean fallback skips when those optional binaries are absent. CI runs automatically on GitHub Actions for **Python 3.11 and 3.12**.
 
 ---
 
@@ -205,6 +232,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT
 
 ## Frequently Asked Questions
 
+**Does SerpTect require `lychee`, `SiteOne`, or `Lighthouse` to work?**
+No. Built-in `Scrapy`, `Playwright`, `SchemaGeoAnalyzer`, and async `httpx` external link checking cover the core audit workflow. Add those optional open-source binaries only if you want Rust HTTP speed and zero-quota local Lighthouse scores.
+
 **Does the public repo include private client data or personal skills?**
 No. Only the sanitized Python engines, Web UI, CLI, MCP server, tests, and `tenants/_template/` are published. Private tenants, credentials, databases, and personal `SKILL.md` directories stay strictly outside Git.
 
@@ -212,7 +242,7 @@ No. Only the sanitized Python engines, Web UI, CLI, MCP server, tests, and `tena
 Yes. Export a `.zip` or `.csv` file from Google Search Console (`Performance → Export → Download CSV`) and upload it through the Web UI or `serptect gsc import`.
 
 **What happens when I connect my own `SKILL.md` folder to MCP?**
-Set `SERPTECT_GLOBAL_SKILLS_DIR` (or pass `--skills-dir` to `serptect mcp-config`). Your AI agent discovers those skills read-only via `list_installed_skills` and reads them via `get_skill_specification` without modifying your files.
+Set `SERPTECT_GLOBAL_SKILLS_DIR` (or pass `--skills-dir` to `serptect mcp-config`). Your AI agent discovers those skills read-only via `list_installed_skills` and reads them via `get_skill_specification` without changing your files.
 
 **Which license covers SerpTect?**
 SerpTect is open source under the [Apache License 2.0](LICENSE).
@@ -222,7 +252,7 @@ SerpTect is open source under the [Apache License 2.0](LICENSE).
 ## Maintainer & Links
 
 - **Author:** [Erfan Hita](https://github.com/erfanhita) · [erfanhita.com](https://erfanhita.com/) · [SerpTect Product Page](https://erfanhita.com/projects/serptect/)
-- **Releases:** [v1.2.0 Release Notes](https://github.com/erfanhita/serptect/releases/tag/v1.2.0) · [CHANGELOG.md](CHANGELOG.md)
+- **Releases:** [v1.3.0 Release Notes](https://github.com/erfanhita/serptect/releases/tag/v1.3.0) · [CHANGELOG.md](CHANGELOG.md)
 - **License:** [Apache License 2.0](LICENSE)
 
 ---

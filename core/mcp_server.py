@@ -102,7 +102,7 @@ server = MCPServer(
     name="serptect-mcp",
     description="Local Multi-Tenant Technical SEO, GEO, GSC, Backlink Disavow, Speed & Monitoring MCP Server",
     instructions=SERPTECT_MCP_INSTRUCTIONS,
-    version="1.2.0",
+    version="1.3.0",
     website_url="https://erfanhita.com/projects/serptect/",
 )
 
@@ -114,7 +114,7 @@ server = MCPServer(
 def health_check() -> Dict[str, Any]:
     return {
         "status": "HEALTHY",
-        "engine": "SerpTect v1.2.0",
+        "engine": "SerpTect v1.3.0",
         "database": "SQLite WAL Mode (active)",
         "workspace_root": str(WORKSPACE_ROOT),
     }
@@ -849,11 +849,12 @@ def run_skill_quality_linter(
 )
 def get_ai_quickstart_guide() -> Dict[str, Any]:
     return {
-        "engine": "SerpTect v1.2.0",
+        "engine": "SerpTect v1.3.0",
         "instructions": SERPTECT_MCP_INSTRUCTIONS,
         "recommended_first_calls": ["list_tenants", "list_installed_skills", "get_available_capabilities"],
         "recipes": {
             "single_url_audit": "Call audit_single_url_geo(url, include_geo=True) and run_page_speed_audit(url).",
+            "full_5layer_audit": "Call run_full_site_audit(url, max_urls=250) to run Scrapy + Mobile Playwright + SiteOne HTTP + lychee/httpx Outbound + GEO + Local Lighthouse CWV.",
             "gsc_no_oauth": "Call get_gsc_csv_imports(tenant_slug) to inspect exported GSC Queries/Pages/Dates.",
             "keyword_csv": "Call import_keywords_csv(tenant_slug, csv_text) then get_imported_keywords(tenant_slug).",
             "backlink_disavow": "Call audit_backlinks_and_build_disavow(csv_text, threshold=50, previous_disavow='').",
@@ -869,6 +870,46 @@ def get_ai_quickstart_guide() -> Dict[str, Any]:
 def audit_single_url_geo(url: str, include_geo: bool = True, timeout: float = 15.0) -> Dict[str, Any]:
     from core.cli import run_live_audit
     return run_live_audit(url=url, include_geo=include_geo, timeout=timeout, allow_localhost=False)
+
+
+@server.tool(
+    name="run_full_site_audit",
+    description="Runs SerpTect's 5-layer full-site technical SEO audit pipeline (Scrapy backbone + Mobile Playwright DOM/console/robots-blocked check + optional SiteOne HTTP asset check + lychee/httpx outbound 404 checker + GEO + optional local Lighthouse CWV).",
+)
+def run_full_site_audit(
+    url: str,
+    max_urls: int = 250,
+    js_render: str = "sample",
+    run_siteone_assets: bool = True,
+    check_outbound_links: bool = True,
+    run_cwv: bool = False,
+    cwv_max_urls: int = 4,
+) -> Dict[str, Any]:
+    from core.crawler.full_site_audit_pipeline import FullSiteAuditPipeline
+    res = FullSiteAuditPipeline(workspace_root=WORKSPACE_ROOT).run(
+        url=url,
+        max_urls=max(1, min(int(max_urls), 5000)),
+        js_render=js_render,
+        js_sample_limit=5,
+        js_mobile=True,
+        run_siteone_assets=run_siteone_assets,
+        check_outbound_links=check_outbound_links,
+        run_geo_audit=True,
+        run_cwv=run_cwv,
+        cwv_max_urls=max(1, min(int(cwv_max_urls), 8)),
+        allow_localhost=False,
+    )
+    if not res.success:
+        return {"status": "FAILED", "error": res.error_message}
+    return {
+        "status": "SUCCESS",
+        "meta": res.report.get("meta", {}),
+        "executive_kpis": res.report.get("executive_kpis", {}),
+        "issues_grouped": (res.report.get("issues_grouped") or [])[:20],
+        "outbound_links": res.report.get("outbound_links", {}),
+        "cwv": res.report.get("cwv", {}),
+        "geo_ai_readiness": res.report.get("geo_ai_readiness", {}),
+    }
 
 
 @server.tool(

@@ -513,6 +513,27 @@ def extract_page_signals(
     _collect_schema_types(json_ld_items, schema_types)
     _collect_schema_types(microdata, schema_types)
 
+    meta_refresh = (
+        sel.xpath(
+            "//meta[translate(@http-equiv,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')='refresh']/@content"
+        ).get()
+        or ""
+    ).strip()
+
+    mixed_content_urls: List[str] = []
+    if url.lower().startswith("https://"):
+        mc_seen: Set[str] = set()
+        for raw_res in (
+            sel.xpath("//img/@src").getall()
+            + sel.xpath("//script/@src").getall()
+            + sel.xpath("//link[contains(translate(@rel,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'stylesheet')]/@href").getall()
+            + sel.xpath("//iframe/@src").getall()
+        ):
+            r_clean = (raw_res or "").strip()
+            if r_clean.lower().startswith("http://") and r_clean not in mc_seen:
+                mc_seen.add(r_clean)
+                mixed_content_urls.append(r_clean)
+
     schemas = {
         "json-ld": json_ld_items,
         "opengraph": opengraph,
@@ -522,6 +543,10 @@ def extract_page_signals(
         "json_ld_valid": json_ld_valid,
         "json_ld_error": json_ld_err,
     }
+    if meta_refresh:
+        schemas["meta_refresh"] = meta_refresh
+    if mixed_content_urls:
+        schemas["mixed_content_urls"] = mixed_content_urls[:25]
 
     # 10. Custom Extractions
     custom_out: Dict[str, Any] = {}

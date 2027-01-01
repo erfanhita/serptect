@@ -5,9 +5,15 @@ Exposes crawl findings, indexability issues, PageRank graph, Soft 404, Faceted t
 
 from pathlib import Path
 from typing import Optional, List, Dict, Any
+import json
+import yaml
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from core.application import AuditUseCases, TagAuditService
+from core.crawler.full_site_audit_pipeline import FullSiteAuditPipeline
+from core.db.connection import resolve_workspace_root
+from core.security.path_guard import PathGuard
 
 router = APIRouter(prefix="/api/v1/projects/{tenant_slug}/technical", tags=["Technical SEO"])
 
@@ -24,6 +30,19 @@ class RunCrawlRequest(BaseModel):
     js_render: str = Field(default="auto", description="JS rendering mode: 'auto', 'always', 'off'")
     custom_extractors: Optional[Dict[str, str]] = Field(default=None, description="Optional CSS/XPath/Regex extractors")
     resume_run_id: Optional[str] = Field(default=None, description="Optional crawl run_id to resume")
+
+
+class FullAuditRequest(BaseModel):
+    max_urls: int = Field(default=250, ge=1, le=10000, description="Maximum HTML URLs for Scrapy backbone")
+    max_depth: int = Field(default=0, ge=0, le=50, description="Maximum crawl depth (0 = unlimited)")
+    js_render: str = Field(default="sample", description="JS mode: 'sample', 'auto', 'always', 'off'")
+    js_sample_limit: int = Field(default=5, ge=1, le=20, description="Template URLs for mobile Playwright diagnostics")
+    run_siteone_assets: bool = Field(default=True, description="Run SiteOne HTTP asset & infra check when installed")
+    check_outbound_links: bool = Field(default=True, description="Run lychee/httpx external link audit")
+    outbound_max_urls: int = Field(default=200, ge=1, le=1000)
+    run_geo_audit: bool = Field(default=True, description="Run AI bot robots.txt & /llms.txt check")
+    run_cwv: bool = Field(default=True, description="Run local Lighthouse Core Web Vitals on templates when installed")
+    cwv_max_urls: int = Field(default=4, ge=1, le=10)
 
 
 @router.get("/engines")
@@ -319,17 +338,23 @@ def get_technical_checks(tenant_slug: str):
     engines_status = a_uc.get_crawler_engines_status()
     engines_info = engines_status.get("engines", {})
     pw_status = engines_status.get("playwright_renderer", {})
+    outbound_status = engines_status.get("outbound_checker", {})
+    cwv_status = engines_status.get("cwv_auditor", {})
 
     return {
         "status": "SUCCESS",
         "tenant_slug": tenant_slug,
         "data_provenance": "FIELD_OBSERVED",
         "default_engine": engines_status.get("default_engine", "scrapy_seo"),
+        "outbound_checker": outbound_status,
+        "cwv_auditor": cwv_status,
         "engines": {
             "scrapy_seo": engines_info.get("scrapy_seo", {}),
             "playwright_renderer": pw_status,
             "siteone_crawler": engines_info.get("siteone", {}),
             "siteone_browser": engines_info.get("siteone_browser", {}),
+            "outbound_checker": outbound_status,
+            "cwv_auditor": cwv_status,
             "native_crawler": engines_info.get("native", {}),
             "screaming_frog": engines_info.get("screaming_frog", {}),
         },
@@ -338,22 +363,135 @@ def get_technical_checks(tenant_slug: str):
                 "active": True,
                 "rules_supported": [
                     "HTTP Status & Soft 404",
-                    "Redirect Chains & Loops",
+                    "Redirect Chains, Loops & Meta Refresh",
                     "Canonical & Canonical Chains",
                     "Title & Meta Pixel Width / Duplicates",
-                    "H1-H6 Hierarchy",
+                    "H1-H6 Hierarchy & Missing Viewport",
                     "Robots Meta / X-Robots-Tag / robots.txt",
-                    "Orphan Pages & Internal Link Graph",
+                    "Orphan Pages, Internal Nofollow & Link Graph",
+                    "URL Hygiene (Length / Uppercase / Underscores)",
                     "Hreflang Reciprocity & Pagination",
                     "Exact & SimHash Near-Duplicate Content",
                     "JSON-LD / Microdata / OpenGraph",
-                    "JS Raw vs Rendered DOM Diff",
-                    "Security Headers & Faceted Traps",
+                    "JS Raw vs Rendered Diff, Console Errors & Blocked CSS/JS",
+                    "Mixed Content, Security Headers & Faceted Traps",
                 ],
             },
+            "outbound_link_checker": {"active": True, "lychee_installed": bool(outbound_status.get("lychee_installed"))},
+            "local_cwv_auditor": {"active": bool(cwv_status.get("lighthouse_installed"))},
             "faceted_trap_detector": {"active": True},
             "soft_404_detector": {"active": True},
             "redirect_chain_detector": {"active": True, "supported": True},
         },
     }
+
+
+def _resolve_full_audit_dir(tenant_slug: str) -> Path:
+    ws = resolve_workspace_root()
+    out_dir = (ws / "tenants" / tenant_slug / "reports" / "full_audit").resolve()
+    guard = PathGuard(workspace_root=ws)
+    guard.validate_tenant_access(str(out_dir), active_tenant_slug=tenant_slug, is_write=True)
+    return out_dir
+
+
+def _build_full_audit_response(tenant_slug: str, report: Dict[str, Any]) -> Dict[str, Any]:
+    base_dl = f"/api/v1/projects/{tenant_slug}/technical/full-audit/download"
+    return {
+        "status": "SUCCESS",
+        "tenant_slug": tenant_slug,
+        "meta": report.get("meta", {}),
+        "executive_kpis": report.get("executive_kpis", {}),
+        "issues_grouped": (report.get("issues_grouped") or [])[:25],
+        "outbound_links": report.get("outbound_links", {}),
+        "assets_and_infra": report.get("assets_and_infra", {}),
+        "cwv": report.get("cwv", {}),
+        "geo_ai_readiness": report.get("geo_ai_readiness", {}),
+        "js_rendering": report.get("js_rendering", {}),
+        "downloads": {
+            "xlsx": f"{base_dl}?format=xlsx",
+            "json": f"{base_dl}?format=json",
+            "md": f"{base_dl}?format=md",
+        },
+        "data_provenance": "FIELD_OBSERVED",
+    }
+
+
+@router.post("/full-audit")
+def run_full_site_audit(tenant_slug: str, req: FullAuditRequest):
+    """
+    Runs the unified 5-layer FullSiteAuditPipeline (Scrapy + Mobile Playwright + SiteOne HTTP +
+    lychee/httpx Outbound + GEO + Local Lighthouse CWV) and writes downloadable XLSX, JSON, and MD exports.
+    """
+    ws = resolve_workspace_root()
+    brief_path = ws / "tenants" / tenant_slug / "project_brief.yaml"
+    if not brief_path.is_file():
+        raise HTTPException(status_code=404, detail=f"Project brief not found for tenant '{tenant_slug}'.")
+    brief = yaml.safe_load(brief_path.read_text(encoding="utf-8")) or {}
+    domain = (brief.get("business_profile") or {}).get("primary_domain") or ""
+    if not domain or domain.endswith((".example", ".local", "example.com")):
+        raise HTTPException(
+            status_code=400,
+            detail="Set a real live primary_domain on this project before running a 5-layer full site audit.",
+        )
+
+    out_dir = _resolve_full_audit_dir(tenant_slug)
+    pipeline = FullSiteAuditPipeline(workspace_root=ws)
+    res = pipeline.run(
+        url=domain,
+        max_urls=req.max_urls,
+        max_depth=req.max_depth,
+        js_render=req.js_render,
+        js_sample_limit=req.js_sample_limit,
+        js_mobile=True,
+        run_siteone_assets=req.run_siteone_assets,
+        check_outbound_links=req.check_outbound_links,
+        outbound_max_urls=req.outbound_max_urls,
+        run_geo_audit=req.run_geo_audit,
+        run_cwv=req.run_cwv,
+        cwv_max_urls=req.cwv_max_urls,
+        tenant_slug=tenant_slug,
+        persist_to_db=True,
+        output_dir=out_dir,
+    )
+    if not res.success:
+        raise HTTPException(status_code=400, detail=res.error_message or "Full site audit failed.")
+    return _build_full_audit_response(tenant_slug, res.report)
+
+
+@router.get("/full-audit/latest")
+def get_latest_full_site_audit(tenant_slug: str):
+    """Returns the latest saved 5-layer full audit report for the tenant, if present."""
+    ws = resolve_workspace_root()
+    json_file = (ws / "tenants" / tenant_slug / "reports" / "full_audit" / "audit_report.json").resolve()
+    try:
+        PathGuard(workspace_root=ws).validate_tenant_access(str(json_file), active_tenant_slug=tenant_slug, is_write=False)
+    except Exception as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    if not json_file.is_file():
+        return {"status": "EMPTY", "tenant_slug": tenant_slug}
+    report = json.loads(json_file.read_text(encoding="utf-8"))
+    return _build_full_audit_response(tenant_slug, report)
+
+
+@router.get("/full-audit/download")
+def download_full_site_audit(
+    tenant_slug: str,
+    format: str = Query("xlsx", pattern="^(xlsx|json|md)$"),
+):
+    """Safely serves the latest full audit export (xlsx, json, or md)."""
+    ws = resolve_workspace_root()
+    fname = f"audit_report.{format}"
+    target = (ws / "tenants" / tenant_slug / "reports" / "full_audit" / fname).resolve()
+    try:
+        PathGuard(workspace_root=ws).validate_tenant_access(str(target), active_tenant_slug=tenant_slug, is_write=False)
+    except Exception as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Full audit export '{fname}' not found. Run a Full Audit first.")
+    media_map = {
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "json": "application/json",
+        "md": "text/markdown; charset=utf-8",
+    }
+    return FileResponse(path=str(target), media_type=media_map[format], filename=f"{tenant_slug}_{fname}")
 

@@ -258,6 +258,58 @@ def test_siteone_normalizer_synthetic_fidelity():
     assert meta["quality_scores"]["overall"] == 92
 
 
+def test_siteone_normalizer_skips_html_checks_on_non_html_assets():
+    """Non-HTML assets (images, fonts, JS, CSS, XML) must NOT trigger Missing Title/H1/Meta false positives."""
+    synthetic_json = {
+        "results": [
+            {"url": "https://example.com/", "status": "200", "elapsedTime": 0.05, "size": 4096, "type": 1},
+            {"url": "https://example.com/img/small.webp", "status": "200", "elapsedTime": 0.02, "size": 25000, "type": 4},
+            {"url": "https://example.com/img/heavy.webp", "status": "200", "elapsedTime": 0.08, "size": 185000, "type": 4},
+            {"url": "https://example.com/img/missing.png", "status": "404", "elapsedTime": 0.01, "size": 0, "type": 4},
+            {"url": "https://example.com/fonts/vazir.woff2", "status": "200", "elapsedTime": 0.02, "size": 28000, "type": 6},
+            {"url": "https://example.com/app.js", "status": "200", "elapsedTime": 0.03, "size": 310000, "type": 2},
+            {"url": "https://example.com/sitemap.xml", "status": "200", "elapsedTime": 0.02, "size": 2048, "type": 12},
+        ],
+        "tables": {
+            "seo": {
+                "rows": [
+                    {
+                        "urlPathAndQuery": "/",
+                        "title": "Clean Home Page Title For Testing",
+                        "description": "Proper meta description for the home page.",
+                        "h1": "Home Heading",
+                        "robotsIndex": "1",
+                    }
+                ]
+            },
+            "seo-headings": {"rows": [{"urlPathAndQuery": "/", "headings": "<h1> Home Heading"}]},
+        },
+        "summary": {"items": []},
+        "qualityScores": {},
+    }
+
+    normalizer = SiteOneNormalizer(primary_domain="https://example.com", engine_source="SITEONE_HTTP")
+    results, findings, meta = normalizer.normalize(synthetic_json)
+
+    assert meta["html_pages_count"] == 1
+    assert meta["assets_count"] == 6
+    assert meta["asset_health"]["broken_assets_count"] == 1
+    assert meta["asset_health"]["oversized_images_count"] == 1
+    assert meta["asset_health"]["oversized_scripts_styles_count"] == 1
+
+    # Zero Missing Title / H1 / Meta Description false positives on assets!
+    false_pos = [
+        f for f in findings
+        if any(k in f["issue_summary"] for k in ("Missing Title", "Missing H1", "Missing Meta Description"))
+    ]
+    assert false_pos == []
+
+    # Real asset findings MUST be captured
+    assert any("Broken Asset" in f["issue_summary"] and "missing.png" in f["url"] for f in findings)
+    assert any("Oversized Image" in f["issue_summary"] and "heavy.webp" in f["url"] for f in findings)
+    assert any("Oversized JS Bundle" in f["issue_summary"] and "app.js" in f["url"] for f in findings)
+
+
 # -----------------------------------------------------------------------------
 # 4. Controlled Real HTTP Crawl Execution
 # -----------------------------------------------------------------------------

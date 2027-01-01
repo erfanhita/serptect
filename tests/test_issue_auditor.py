@@ -206,3 +206,56 @@ def test_auditor_links_robots_hreflang_pagination_images_security_and_js():
 
     broken_targets = [f["issue_summary"] for f in findings if f["issue_type"] == "BROKEN_INTERNAL_LINK"]
     assert all("/blocked" not in s for s in broken_targets)
+
+
+def test_auditor_sf_parity_mixed_content_viewport_og_url_hygiene_nofollow_and_js_runtime():
+    root = "https://example.com/"
+    p_root = _good_page(root, h1="Home")
+    p_root.crawl_depth = 0
+    p_root.viewport = "width=device-width, initial-scale=1"
+    p_root.schemas = {"opengraph": [{"og:title": "Home"}]}
+
+    bad_url = "https://example.com/Bad_Category/" + ("very-long-slug-segment-" * 5)
+    p_bad = _good_page(bad_url, h1="Bad Page")
+    p_bad.viewport = ""
+    p_bad.lang = "en"
+    p_bad.images = [{"src": "http://cdn.example.com/insecure.jpg", "alt": "ok"}]
+    p_bad.schemas = {
+        "opengraph": [],
+        "meta_refresh": "0; url=https://example.com/new",
+        "mixed_content_urls": ["http://cdn.example.com/insecure.jpg"],
+    }
+    p_bad.js_diff = {
+        "issues": [],
+        "console_errors": ["Uncaught TypeError: cannot read property of null"],
+        "blocked_by_robots_resources": [
+            {"url": "https://example.com/static/app.js", "resource_type": "script"}
+        ],
+    }
+
+    links = [
+        LinkEdge(
+            source_url=root,
+            target_url=bad_url,
+            anchor_text="bad page",
+            is_internal=True,
+            is_nofollow=True,
+        )
+    ]
+
+    findings = TechnicalIssueAuditor.audit(pages=[p_root, p_bad], links=links, root_url=root)
+    types = _issue_types(findings)
+
+    expected = {
+        "MIXED_CONTENT",
+        "META_REFRESH_REDIRECT",
+        "MISSING_VIEWPORT",
+        "MISSING_OPENGRAPH",
+        "URL_TOO_LONG",
+        "URL_UPPERCASE_CHARS",
+        "URL_CONTAINS_UNDERSCORE",
+        "INTERNAL_NOFOLLOW_LINK",
+        "JS_CONSOLE_ERRORS",
+        "BLOCKED_RESOURCE_BY_ROBOTS",
+    }
+    assert expected.issubset(types), f"Missing SF parity rules: {expected - types}"

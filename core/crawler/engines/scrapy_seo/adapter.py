@@ -352,6 +352,8 @@ class ScrapySeoAdapter:
         edges: List[LinkEdge] = []
         redirects: List[RedirectHop] = []
         raw_html_candidates: Dict[str, str] = {}
+        js_candidate_urls: List[str] = []
+        js_candidate_seen: Set[str] = set()
 
         if output_ndjson.exists():
             with open(output_ndjson, "r", encoding="utf-8") as fp:
@@ -386,6 +388,10 @@ class ScrapySeoAdapter:
                     if raw_snip and u_page.url:
                         raw_html_candidates[u_page.url] = raw_snip
                         u_page.raw_html = raw_snip
+                    if (rec.get("js_render_candidate") or raw_snip) and u_page.url:
+                        if u_page.url not in js_candidate_seen:
+                            js_candidate_seen.add(u_page.url)
+                            js_candidate_urls.append(u_page.url)
 
         stats_meta: Dict[str, Any] = {}
         if stats_output.exists():
@@ -401,20 +407,22 @@ class ScrapySeoAdapter:
 
         # Selective Playwright JS Rendering + Raw vs Rendered Diff + JS Link Discovery
         js_mode = (js_render or "auto").lower().strip()
-        if js_mode in ("auto", "always") and raw_html_candidates and not cancelled:
+        if js_mode in ("auto", "always") and js_candidate_urls and not cancelled:
             from core.crawler.engines.playwright_renderer import PlaywrightRendererPool
 
             pw_health = PlaywrightRendererPool.check_health()
             if pw_health.get("browser_available"):
                 pool = PlaywrightRendererPool()
-                candidate_urls = list(raw_html_candidates.keys())
+                candidate_urls = list(js_candidate_urls)
                 # Bound auto-rendering to avoid runaway cost on giant sites
                 if js_mode == "auto" and len(candidate_urls) > 40:
                     candidate_urls = candidate_urls[:40]
+                raw_pages_map = {u: pages_by_url[u] for u in candidate_urls if u in pages_by_url}
                 try:
                     rendered_map = pool.render_urls_sync(
                         urls=candidate_urls,
                         raw_html_map=raw_html_candidates,
+                        raw_pages_map=raw_pages_map,
                         base_domain=clean_url,
                         max_contexts=4,
                         wait_until="load" if allow_localhost else "networkidle",

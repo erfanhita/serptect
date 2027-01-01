@@ -2,6 +2,22 @@
 
 All notable changes to **SerpTect** are documented in this file.
 
+## [1.3.0] - 2027-01-01
+
+### Added
+- **Unified 5-Layer Full-Site Audit Pipeline (`FullSiteAuditPipeline`):** Combines `ScrapySeoEngine` (HTML, link graph, canonicals, hreflang, schemas, SimHash duplicates), mobile-first `PlaywrightRendererPool` (DOM diff, console errors, `robots.txt`-blocked CSS/JS), optional `SiteOne Crawler` Rust HTTP (asset health, oversized images >100 KB, Brotli, caching, SSL), `OutboundLinkChecker` (`lychee` Rust CLI with built-in async `httpx` fallback), `SchemaGeoAnalyzer` (27 AI bots + `/llms.txt`), and optional local `Google Lighthouse` Core Web Vitals (zero API key or quota).
+- **7-Tab Excel, Markdown & Deck-Ready JSON Exports:** Every full audit outputs `audit_report.xlsx` (Executive Summary, Issues Summary, All Pages, All Findings, Outbound Links, Assets & Images, CWV & Templates), `audit_report.md`, and `audit_report.json` (`schema_version: "1.0"`, `deck_ready: true`, `slide_cards`).
+- **Outbound External Link Checker (`core/crawler/outbound_link_checker.py`):** Checks unique external URLs concurrently through `SSRFGuard`, separates real broken links (`404`/`5xx`) from bot-gated WAFs (`403`/`429`/`999`), and maps every issue back to source `Inlinks`.
+- **Zero-Quota Local Core Web Vitals (`core/crawler/cwv_auditor.py`):** Runs official Google Lighthouse CLI against Playwright's installed Chromium binary to report mobile/desktop `LCP`, `CLS`, `TBT`, `FCP`, `TTFB`, and 4 category scores per template URL.
+- **Web UI, CLI & MCP Integration:** Added `Full 5-Layer Audit` button, summary card, engine health cards (`lychee` & `Lighthouse Local`), and `.xlsx`/`.json`/`.md` download endpoints (`/full-audit`, `/full-audit/latest`, `/full-audit/download`) in Crawl Studio; added `serptect full-audit <url> --out <dir>` CLI command and `scripts/full_site_crawl.py`; added `run_full_site_audit` MCP tool (now **95 tools**).
+- **10 Additional Screaming Frog-Parity Rules in `TechnicalIssueAuditor`:** Mixed Content, Meta Refresh, Missing Viewport, Missing OpenGraph, URL length/uppercase/underscore hygiene, internal `nofollow`, JS console errors, and CSS/JS resources blocked by `robots.txt` for Googlebot.
+
+### Fixed
+- **JS Diff False Positives on Large (>250 KB) SSR Pages:** `PlaywrightRendererPool.compare_raw_vs_rendered()` now accepts pre-extracted full-document `raw_page` signals from `ScrapySeoAdapter`, eliminating truncated `raw_html[:250000]` footer diffs and redundant re-parsing.
+- **SiteOne Non-HTML Asset False Positives:** `SiteOneNormalizer` now classifies HTML vs images/fonts/JS/CSS/XML accurately via SiteOne integer `type` codes and MIME types, eliminating false `Missing Title/H1/Meta` findings on static assets while surfacing broken assets and oversized images (`>100 KB`) / bundles (`>250 KB`).
+- **Playwright Aborted-Asset Console Noise:** Suppressed synthetic `net::ERR_FAILED` console entries caused by Playwright's own asset-blocking route handler so `JS_CONSOLE_ERRORS` reflects real page defects only.
+- **Optional Binary Path Discovery:** Removed local workspace assumptions; `lychee` and `lighthouse` resolve cleanly via `SERPTECT_TOOLS_DIR`, `SERPTECT_HOME`, workspace `tools/`/`TOOLS/`, and system `PATH`.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

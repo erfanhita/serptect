@@ -16,6 +16,47 @@ from core.providers.provenance import DataProvenance
 class SiteOneNormalizer:
     """Normalizes raw SiteOne JSON crawl reports into unified SerpTect structures."""
 
+    # SiteOne Crawler v2.5.x integer content-type codes
+    SITEONE_TYPE_MAP: Dict[int, Tuple[str, str]] = {
+        1: ("html", "text/html"),
+        2: ("js", "application/javascript"),
+        3: ("css", "text/css"),
+        4: ("image", "image/unknown"),
+        5: ("media", "application/octet-stream"),
+        6: ("font", "font/woff2"),
+        7: ("document", "application/pdf"),
+        8: ("json", "application/json"),
+        9: ("xml", "application/xml"),
+        12: ("xml", "application/xml"),
+    }
+
+    _NON_HTML_EXT_MAP: Dict[str, Tuple[str, str]] = {
+        ".js": ("js", "application/javascript"),
+        ".mjs": ("js", "application/javascript"),
+        ".css": ("css", "text/css"),
+        ".webp": ("image", "image/webp"),
+        ".avif": ("image", "image/avif"),
+        ".png": ("image", "image/png"),
+        ".jpg": ("image", "image/jpeg"),
+        ".jpeg": ("image", "image/jpeg"),
+        ".gif": ("image", "image/gif"),
+        ".svg": ("image", "image/svg+xml"),
+        ".ico": ("image", "image/x-icon"),
+        ".woff2": ("font", "font/woff2"),
+        ".woff": ("font", "font/woff"),
+        ".ttf": ("font", "font/ttf"),
+        ".otf": ("font", "font/otf"),
+        ".xml": ("xml", "application/xml"),
+        ".json": ("json", "application/json"),
+        ".pdf": ("document", "application/pdf"),
+        ".mp4": ("media", "video/mp4"),
+        ".webm": ("media", "video/webm"),
+        ".mp3": ("media", "audio/mpeg"),
+    }
+
+    OVERSIZED_IMAGE_BYTES = 100 * 1024       # 100 KB (matches Screaming Frog default threshold)
+    OVERSIZED_CODE_ASSET_BYTES = 250 * 1024  # 250 KB for JS/CSS bundles
+
     def __init__(self, primary_domain: str, engine_source: str = "SITEONE_HTTP"):
         self.primary_domain = primary_domain.rstrip("/").lower()
         if not self.primary_domain.startswith(("http://", "https://")):
@@ -23,12 +64,57 @@ class SiteOneNormalizer:
         self.parsed_primary = urllib.parse.urlparse(self.primary_domain)
         self.engine_source = engine_source
 
+    @classmethod
+    def _classify_resource(cls, item: Dict[str, Any], url: str) -> Tuple[str, str, bool]:
+        """
+        Returns `(asset_type, content_type, is_html)` accurately from SiteOne's integer `type`,
+        explicit `contentType`, and URL extension so non-HTML assets never receive HTML SEO checks.
+        """
+        raw_ct = (item.get("contentType") or "").split(";")[0].strip().lower()
+        raw_type = item.get("type")
+        ext = ""
+        path_tail = urllib.parse.urlparse(url).path.lower().rsplit("/", 1)[-1]
+        if "." in path_tail:
+            ext = "." + path_tail.rsplit(".", 1)[-1]
+
+        if isinstance(raw_type, int) and raw_type in cls.SITEONE_TYPE_MAP:
+            asset_type, default_ct = cls.SITEONE_TYPE_MAP[raw_type]
+            # Refine MIME by extension when available (e.g. .webp -> image/webp)
+            if ext in cls._NON_HTML_EXT_MAP and asset_type != "html":
+                _, ext_ct = cls._NON_HTML_EXT_MAP[ext]
+                ct = raw_ct or ext_ct
+            else:
+                ct = raw_ct or default_ct
+            return asset_type, ct, (asset_type == "html")
+
+        if raw_ct:
+            is_html = "html" in raw_ct
+            if is_html:
+                return "html", raw_ct, True
+            if "image" in raw_ct:
+                return "image", raw_ct, False
+            if "javascript" in raw_ct:
+                return "js", raw_ct, False
+            if "css" in raw_ct:
+                return "css", raw_ct, False
+            if "font" in raw_ct:
+                return "font", raw_ct, False
+            if "xml" in raw_ct:
+                return "xml", raw_ct, False
+            return "other", raw_ct, False
+
+        if ext in cls._NON_HTML_EXT_MAP:
+            asset_type, ext_ct = cls._NON_HTML_EXT_MAP[ext]
+            return asset_type, ext_ct, False
+
+        return "html", "text/html", True
+
     def normalize(self, raw_data: Dict[str, Any]) -> Tuple[List[LiveCrawlResult], List[Dict[str, Any]], Dict[str, Any]]:
         """
         Parses SiteOne JSON output into:
         1. List of LiveCrawlResult objects
-        2. List of normalized technical finding records
-        3. Metadata summary dict
+        2. List of normalized technical finding records (HTML SEO + Asset Health + Infrastructure)
+        3. Metadata summary dict including `asset_health` and `infrastructure`
         """
         timestamp = datetime.now(timezone.utc).isoformat()
         tables = raw_data.get("tables", {})
@@ -65,9 +151,16 @@ class SiteOneNormalizer:
             if found_on and ext_url:
                 external_links_map.setdefault(found_on, []).append(ext_url)
 
-        # Build LiveCrawlResult list
+        # Build LiveCrawlResult list + Asset Health breakdown
         crawl_results: List[LiveCrawlResult] = []
         all_internal_urls: Set[str] = set()
+        html_pages_count = 0
+        assets_count = 0
+        assets_by_type: Dict[str, int] = {}
+        total_size_bytes = 0
+        broken_assets: List[Dict[str, Any]] = []
+        oversized_images: List[Dict[str, Any]] = []
+        oversized_scripts_styles: List[Dict[str, Any]] = []
 
         for item in results_list:
             url = item.get("url", "")
@@ -79,8 +172,12 @@ class SiteOneNormalizer:
             if not pq:
                 pq = "/"
 
-            seo_row = seo_map.get(pq) or seo_map.get(url, {})
-            headings_row = headings_map.get(pq) or headings_map.get(url, {})
+            asset_type, content_type, is_html = self._classify_resource(item, url)
+            size_bytes = int(item.get("size", 0) or 0)
+            total_size_bytes += size_bytes
+
+            seo_row = (seo_map.get(pq) or seo_map.get(url, {})) if is_html else {}
+            headings_row = (headings_map.get(pq) or headings_map.get(url, {})) if is_html else {}
 
             # Parse status code
             raw_status = str(item.get("status", "200"))
@@ -90,27 +187,25 @@ class SiteOneNormalizer:
             elapsed_sec = float(item.get("elapsedTime", 0.0) or 0.0)
             response_time_ms = round(elapsed_sec * 1000, 1)
 
-            # Title and description
-            title = (seo_row.get("title") or "").strip()
-            meta_description = (seo_row.get("description") or "").strip()
+            # Title and description (HTML pages only)
+            title = (seo_row.get("title") or "").strip() if is_html else ""
+            meta_description = (seo_row.get("description") or "").strip() if is_html else ""
 
-            # Headings
-            h1_list, h2_list = self._extract_headings(headings_row, seo_row)
+            # Headings (HTML pages only)
+            h1_list, h2_list = self._extract_headings(headings_row, seo_row) if is_html else ([], [])
 
             # Robots directive (including X-Robots-Tag if returned via --extra-columns)
-            robots_directive = self._build_robots_directive(seo_row)
+            robots_directive = self._build_robots_directive(seo_row) if is_html else ""
 
             # Canonical and X-Robots-Tag (from extras or empty)
             canonical = ""
             extras = item.get("extras")
             if isinstance(extras, dict):
-                canonical = extras.get("Canonical") or ""
+                if is_html:
+                    canonical = extras.get("Canonical") or ""
                 x_robots = extras.get("X-Robots-Tag") or ""
                 if x_robots and "noindex" in x_robots.lower() and "noindex" not in robots_directive.lower():
                     robots_directive = f"{robots_directive}, {x_robots}".strip(", ")
-
-            # Actual content type (avoid hardcoding text/html for non-HTML assets)
-            content_type = (item.get("contentType") or "text/html").split(";")[0].strip() or "text/html"
 
             # Redirect
             redirect_url = redirect_map.get(url)
@@ -118,29 +213,55 @@ class SiteOneNormalizer:
             # External links for this page
             ext_links = external_links_map.get(url, [])
 
-            # Issues for this page
+            # Track HTML vs non-HTML asset health & per-resource issues
             issues: List[str] = []
-            if status_code >= 400:
-                issues.append(f"HTTP Error {status_code}: Resource not accessible.")
-            elif status_code in {301, 302, 307, 308} and redirect_url:
-                issues.append(f"Redirect {status_code} to {redirect_url}.")
+            if is_html:
+                html_pages_count += 1
+                if status_code >= 400:
+                    issues.append(f"HTTP Error {status_code}: Resource not accessible.")
+                elif status_code in {301, 302, 307, 308} and redirect_url:
+                    issues.append(f"Redirect {status_code} to {redirect_url}.")
 
-            if status_code == 200:
-                if not title:
-                    issues.append("Missing Title Tag.")
-                elif len(title) < 15:
-                    issues.append(f"Short Title Tag ({len(title)} chars).")
+                if status_code == 200:
+                    if not title:
+                        issues.append("Missing Title Tag.")
+                    elif len(title) < 15:
+                        issues.append(f"Short Title Tag ({len(title)} chars).")
 
-                if not h1_list:
-                    issues.append("Missing H1 Heading.")
-                elif len(h1_list) > 1:
-                    issues.append(f"Multiple H1 Headings ({len(h1_list)} found).")
+                    if not h1_list:
+                        issues.append("Missing H1 Heading.")
+                    elif len(h1_list) > 1:
+                        issues.append(f"Multiple H1 Headings ({len(h1_list)} found).")
 
-                if not meta_description:
-                    issues.append("Missing Meta Description Tag.")
+                    if not meta_description:
+                        issues.append("Missing Meta Description Tag.")
 
-                if "noindex" in robots_directive.lower():
-                    issues.append("Noindex Directive: Page contains noindex robots instruction.")
+                    if "noindex" in robots_directive.lower():
+                        issues.append("Noindex Directive: Page contains noindex robots instruction.")
+            else:
+                assets_count += 1
+                assets_by_type[asset_type] = assets_by_type.get(asset_type, 0) + 1
+                if status_code >= 400:
+                    issues.append(f"Broken Asset ({asset_type.upper()}, HTTP {status_code}): Resource not accessible.")
+                    broken_assets.append({
+                        "url": url,
+                        "status_code": status_code,
+                        "asset_type": asset_type,
+                        "size_bytes": size_bytes,
+                    })
+                elif status_code == 200:
+                    size_kb = round(size_bytes / 1024.0, 1)
+                    if asset_type == "image" and size_bytes > self.OVERSIZED_IMAGE_BYTES:
+                        issues.append(f"Oversized Image ({size_kb} KB > 100 KB).")
+                        oversized_images.append({"url": url, "size_kb": size_kb, "size_bytes": size_bytes})
+                    elif asset_type in ("js", "css") and size_bytes > self.OVERSIZED_CODE_ASSET_BYTES:
+                        issues.append(f"Oversized {asset_type.upper()} Bundle ({size_kb} KB > 250 KB).")
+                        oversized_scripts_styles.append({
+                            "url": url,
+                            "asset_type": asset_type,
+                            "size_kb": size_kb,
+                            "size_bytes": size_bytes,
+                        })
 
             crawl_res = LiveCrawlResult(
                 url=url,
@@ -165,19 +286,42 @@ class SiteOneNormalizer:
             if self._is_internal(url):
                 all_internal_urls.add(url)
 
+        oversized_images.sort(key=lambda x: x["size_bytes"], reverse=True)
+        oversized_scripts_styles.sort(key=lambda x: x["size_bytes"], reverse=True)
+
         # ---------------------------------------------------------------------
         # 2. Extract Normalized Findings
         # ---------------------------------------------------------------------
         findings = self._extract_findings(crawl_results, summary_items, tables, timestamp)
 
         # ---------------------------------------------------------------------
-        # 3. Build Summary Metadata
+        # 3. Build Summary Metadata (including Asset Health & Infrastructure)
         # ---------------------------------------------------------------------
         summary_meta = {
             "engine": self.engine_source,
             "total_urls": len(crawl_results),
+            "html_pages_count": html_pages_count,
+            "assets_count": assets_count,
             "quality_scores": quality_scores,
             "stats": raw_data.get("stats", {}),
+            "asset_health": {
+                "html_pages_count": html_pages_count,
+                "assets_count": assets_count,
+                "assets_by_type": assets_by_type,
+                "total_size_bytes": total_size_bytes,
+                "broken_assets_count": len(broken_assets),
+                "broken_assets": broken_assets[:50],
+                "oversized_images_count": len(oversized_images),
+                "oversized_images": oversized_images[:50],
+                "oversized_scripts_styles_count": len(oversized_scripts_styles),
+                "oversized_scripts_styles": oversized_scripts_styles[:30],
+            },
+            "infrastructure": {
+                "slowest_urls": (tables.get("slowest-urls", {}).get("rows") or [])[:10],
+                "certificate_info": (tables.get("certificate-info", {}).get("rows") or [])[:10],
+                "caching_summary": (tables.get("caching-per-content-type", {}).get("rows") or [])[:15],
+                "security_summary": (tables.get("security", {}).get("rows") or [])[:15],
+            },
             "executed_at": timestamp,
         }
 
@@ -249,13 +393,27 @@ class SiteOneNormalizer:
         """Generates structured findings with provenance and remediation recommendations."""
         findings: List[Dict[str, Any]] = []
 
-        # 1. Per-page crawl issues
+        # 1. Per-page & per-asset crawl issues
         for r in crawl_results:
             for issue in r.issues:
-                severity = "HIGH" if r.status_code >= 400 or "Missing Title" in issue or "Canonical" in issue else "MEDIUM"
+                if "Oversized Image" in issue:
+                    severity = "MEDIUM"
+                    category = "PERFORMANCE"
+                elif "Oversized" in issue:
+                    severity = "LOW"
+                    category = "PERFORMANCE"
+                elif "Broken Asset" in issue:
+                    severity = "HIGH"
+                    category = "ASSETS"
+                elif r.status_code >= 400 or "Missing Title" in issue or "Canonical" in issue:
+                    severity = "HIGH"
+                    category = "TECHNICAL_SEO"
+                else:
+                    severity = "MEDIUM"
+                    category = "TECHNICAL_SEO"
                 findings.append({
                     "finding_id": f"SITEONE-{len(findings)+1:03d}",
-                    "category": "TECHNICAL_SEO",
+                    "category": category,
                     "severity": severity,
                     "url": r.url,
                     "status_code": r.status_code,
@@ -329,6 +487,12 @@ class SiteOneNormalizer:
             return "Verify intentionality of noindex directive; remove directive if page is intended for organic indexing."
         elif "lang" in issue_lower:
             return "Declare correct language attribute on the root HTML element (e.g., <html lang='fa'> or <html lang='en'>)."
+        elif "brotli" in issue_lower:
+            return "Enable Brotli (br) or Gzip compression on the CDN or origin server for HTML, CSS, JS, and SVG responses."
+        elif "oversized image" in issue_lower:
+            return "Compress image to WebP/AVIF and resize to rendered display dimensions (target < 100 KB)."
+        elif "oversized" in issue_lower:
+            return "Minify, tree-shake, or code-split oversized JS/CSS bundle and enable Brotli/Gzip compression."
         elif "security" in issue_lower or "csp" in issue_lower:
             return "Configure standard security headers including Content-Security-Policy and Strict-Transport-Security."
         return "Review technical SEO audit diagnostics and align with search engine best practices."

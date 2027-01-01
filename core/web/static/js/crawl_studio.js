@@ -32,6 +32,7 @@
     redirectsFilter: "all",
     linkGraphData: null,
     diffData: null,
+    fullAuditData: null,
     inspectorUrl: null,
     pollTimer: null,
     isLoading: false,
@@ -931,11 +932,29 @@
       {
         title: eng.siteone_crawler?.name || "SiteOne Crawler (Rust CLI)",
         status: eng.siteone_crawler?.status || "NOT_INSTALLED",
-        role: tx("Complementary engine for speed, caching & security headers", "موتور مکمل سرعت، کش و هدرهای امنیتی"),
+        role: tx("Complementary engine for assets, caching & security headers", "موتور مکمل دارایی‌ها، کش و هدرهای امنیتی"),
         detail: tx("Version: {ver} · CDP Browser: {cdp}", "نسخه: {ver} · مرورگر CDP: {cdp}", {
           ver: eng.siteone_crawler?.version || tx("Not installed", "نصب نشده"),
           cdp: eng.siteone_browser?.browser_supported ? tx("Enabled", "فعال") : tx("Disabled", "غیرفعال"),
         }),
+        primary: false,
+      },
+      {
+        title: "Outbound Link Checker (lychee / httpx)",
+        status: eng.outbound_checker?.lychee_installed ? "OPERATIONAL" : "FALLBACK_ONLY",
+        role: tx("Broken external links mapped back to source Inlinks", "بررسی لینک‌های خارجی شکسته با نگاشت صفحات مبدا"),
+        detail: eng.outbound_checker?.lychee_installed
+          ? `${eng.outbound_checker.version || "lychee"} (Rust CLI) + httpx fallback`
+          : tx("Built-in async httpx active (install optional lychee Rust CLI for faster large scans)", "موتور داخلی httpx فعال است (نصب اختیاری lychee برای سرعت بیشتر)"),
+        primary: false,
+      },
+      {
+        title: "Local Core Web Vitals (Lighthouse CLI)",
+        status: eng.cwv_auditor?.lighthouse_installed ? "OPERATIONAL" : "NOT_INSTALLED",
+        role: tx("Zero-quota local mobile LCP, CLS & TBT auditing", "اندازه‌گیری محلی LCP، CLS و TBT بدون نیاز به API Key"),
+        detail: eng.cwv_auditor?.lighthouse_installed
+          ? `Lighthouse ${eng.cwv_auditor.version || ""} (Playwright Chromium)`
+          : tx("Optional: install Node.js + lighthouse CLI to enable CWV layer", "اختیاری: نصب Node.js و lighthouse برای فعال‌سازی لایه CWV"),
         primary: false,
       },
       {
@@ -1098,6 +1117,9 @@
     const btnRun = document.getElementById("btnRunCrawl");
     if (btnRun) btnRun.addEventListener("click", triggerCrawl);
 
+    const btnFullAudit = document.getElementById("btnRunFullAudit");
+    if (btnFullAudit) btnFullAudit.addEventListener("click", triggerFullAudit);
+
     const btnCancel = document.getElementById("btnCancelCrawl");
     if (btnCancel) {
       btnCancel.addEventListener("click", async () => {
@@ -1126,6 +1148,106 @@
           toast(tx("Failed to resume crawl: {msg}", "خطا در ادامه خزش: {msg}", { msg: err.message }), "error");
         }
       });
+    }
+  }
+
+  function renderFullAuditPanel() {
+    const panel = document.getElementById("csFullAuditPanel");
+    if (!panel) return;
+    const data = StudioState.fullAuditData;
+    if (!data || data.status !== "SUCCESS" || !data.executive_kpis) {
+      panel.style.display = "none";
+      panel.innerHTML = "";
+      return;
+    }
+    const k = data.executive_kpis;
+    const dl = data.downloads || {};
+    const ob = data.outbound_links || {};
+    const cwv = data.cwv || {};
+    const pillars = k.pillar_scores || {};
+    const engines = (data.meta?.engines_used || []).join(", ");
+    const sev = k.findings_by_severity || {};
+
+    panel.style.display = "block";
+    panel.innerHTML = `
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;">
+        <div>
+          <strong style="font-size:15px;">${esc(tx("5-Layer Full Technical Audit Summary", "خلاصه ممیزی فنی کامل ۵لایه"))}</strong>
+          <span class="cs-pill cs-tone-${k.overall_health_score >= 85 ? "success" : k.overall_health_score >= 70 ? "warning" : "danger"}" style="margin-inline-start:8px;">
+            <bdi dir="ltr">${fmtNum(k.overall_health_score)}/100 (Grade ${esc(k.health_grade || "-")})</bdi>
+          </span>
+          <div style="font-size:12px; opacity:.8; margin-top:4px;">
+            <bdi dir="ltr">${esc(engines)}</bdi> · ${esc(tx("Time: {sec}s", "زمان: {sec} ثانیه", { sec: fmtDec(data.meta?.timings?.total_sec || 0, 1) }))}
+          </div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          ${dl.xlsx ? `<a class="btn btn-primary btn-sm" href="${esc(dl.xlsx)}" download>${esc(tx("Download Excel (.xlsx)", "دانلود اکسل (.xlsx)"))}</a>` : ""}
+          ${dl.json ? `<a class="btn btn-secondary btn-sm" href="${esc(dl.json)}" download>${esc(tx("JSON", "JSON"))}</a>` : ""}
+          ${dl.md ? `<a class="btn btn-secondary btn-sm" href="${esc(dl.md)}" download>${esc(tx("Markdown", "Markdown"))}</a>` : ""}
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; font-size:12px;">
+        <div class="cs-fresh-pill"><span>${esc(tx("Indexability:", "ایندکس‌پذیری:"))}</span> <strong class="cs-num">${fmtNum(pillars.indexability_and_crawl ?? 0)}</strong></div>
+        <div class="cs-fresh-pill"><span>${esc(tx("On-Page:", "داخلی:"))}</span> <strong class="cs-num">${fmtNum(pillars.onpage_and_content ?? 0)}</strong></div>
+        <div class="cs-fresh-pill"><span>${esc(tx("Links/Arch:", "لینک/معماری:"))}</span> <strong class="cs-num">${fmtNum(pillars.architecture_and_links ?? 0)}</strong></div>
+        <div class="cs-fresh-pill"><span>${esc(tx("Assets/Infra:", "دارایی/زیرساخت:"))}</span> <strong class="cs-num">${fmtNum(pillars.assets_and_infrastructure ?? 0)}</strong></div>
+        <div class="cs-fresh-pill"><span>${esc(tx("JS/Schema/GEO:", "JS/اسکیما/GEO:"))}</span> <strong class="cs-num">${fmtNum(pillars.js_schema_and_geo ?? 0)}</strong></div>
+        <div class="cs-fresh-pill"><span>${esc(tx("Broken Ext:", "خارجی شکسته:"))}</span> <strong class="cs-num">${fmtNum(ob.broken_count ?? 0)}</strong></div>
+        <div class="cs-fresh-pill"><span>${esc(tx("Images >100KB:", "تصاویر >100KB:"))}</span> <strong class="cs-num">${fmtNum(k.oversized_images ?? 0)}</strong></div>
+        <div class="cs-fresh-pill"><span>${esc(tx("CWV Perf:", "امتیاز CWV:"))}</span> <strong class="cs-num">${cwv.executed && cwv.avg_performance_score != null ? fmtDec(cwv.avg_performance_score, 1) : "-"}</strong></div>
+        <div class="cs-fresh-pill"><span>${esc(tx("Crit / High / Med:", "بحرانی / بالا / متوسط:"))}</span> <strong class="cs-num">${fmtNum(sev.CRITICAL ?? 0)} / ${fmtNum(sev.HIGH ?? 0)} / ${fmtNum(sev.MEDIUM ?? 0)}</strong></div>
+      </div>
+    `;
+  }
+
+  async function triggerFullAudit() {
+    const btn = document.getElementById("btnRunFullAudit");
+    const alertEl = document.getElementById("crawlProgressAlert");
+    const maxUrlsRaw = parseInt(document.getElementById("selectCrawlMaxUrls")?.value || "50", 10);
+    const maxUrls = maxUrlsRaw === 0 ? 500 : Math.min(maxUrlsRaw, 1000);
+    const jsSel = document.getElementById("selectJsRender")?.value || "sample";
+    const jsRender = jsSel === "auto" ? "sample" : jsSel;
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `${svgIcon("sync")} <span>${esc(tx("Running 5-layer audit...", "در حال اجرای ممیزی ۵لایه..."))}</span>`;
+    }
+    if (alertEl) {
+      alertEl.hidden = false;
+      alertEl.style.display = "flex";
+      alertEl.className = "cs-alert cs-tone-info";
+      alertEl.innerHTML = `${svgIcon("sync")} <span>${esc(tx("Running 5-layer audit (Scrapy + Mobile Playwright + SiteOne HTTP + Outbound 404 + GEO + Local Lighthouse CWV)...", "در حال اجرای ممیزی ۵لایه (Scrapy + Playwright موبایل + SiteOne HTTP + لینک خارجی + GEO + Lighthouse لوکال)..."))}</span>`;
+    }
+
+    try {
+      const res = await apiPost("/full-audit", {
+        max_urls: maxUrls,
+        js_render: jsRender,
+        js_sample_limit: 5,
+        run_siteone_assets: true,
+        check_outbound_links: true,
+        run_geo_audit: true,
+        run_cwv: true,
+        cwv_max_urls: 4,
+      });
+      StudioState.fullAuditData = res;
+      renderFullAuditPanel();
+      if (alertEl) {
+        alertEl.className = "cs-alert cs-tone-success";
+        alertEl.innerHTML = `${svgIcon("check")} <span>${esc(tx("5-layer audit complete: Health {score}/100 ({grade}). Download Excel (.xlsx), JSON, or Markdown below.", "ممیزی ۵لایه تکمیل شد: امتیاز سلامت {score}/100 ({grade}). فایل‌های اکسل، JSON و Markdown آماده دانلود هستند.", { score: fmtNum(res.executive_kpis?.overall_health_score ?? 0), grade: res.executive_kpis?.health_grade || "-" }))}</span>`;
+      }
+      await load();
+    } catch (err) {
+      if (alertEl) {
+        alertEl.className = "cs-alert cs-tone-danger";
+        alertEl.innerHTML = `${svgIcon("alert")} <span>${esc(tx("5-layer audit failed: {msg}", "خطا در اجرای ممیزی ۵لایه: {msg}", { msg: err.message }))}</span>`;
+      }
+      toast(tx("5-layer audit failed: {msg}", "خطا در اجرای ممیزی ۵لایه: {msg}", { msg: err.message }), "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = `${svgIcon("layers")} <span>${esc(tx("Full 5-Layer Audit", "ممیزی کامل ۵لایه"))}</span>`;
+      }
     }
   }
 
@@ -1248,7 +1370,9 @@
     StudioState.redirectsData = null;
     StudioState.linkGraphData = null;
     StudioState.diffData = null;
+    StudioState.fullAuditData = null;
     StudioState.inspectorUrl = null;
+    renderFullAuditPanel();
 
     const drawer = document.getElementById("csPageInspector");
     if (drawer) {
@@ -1292,11 +1416,12 @@
     const seq = ++StudioState.loadSeq;
     StudioState.isLoading = true;
     try {
-      const [freshness, runsRes, statusRes, checksRes] = await Promise.all([
+      const [freshness, runsRes, statusRes, checksRes, fullAuditRes] = await Promise.all([
         apiGet("/freshness", tenant),
         apiGet("/crawl-runs?limit=20", tenant),
         apiGet("/crawl-status", tenant),
         apiGet("/checks", tenant),
+        apiGet("/full-audit/latest", tenant).catch(() => null),
       ]);
       // Discard response if a newer load or tenant switch happened mid-flight
       if (seq !== StudioState.loadSeq) return;
@@ -1306,6 +1431,7 @@
       StudioState.runs = runsRes.runs || [];
       StudioState.crawlStatus = statusRes;
       StudioState.checks = checksRes;
+      StudioState.fullAuditData = fullAuditRes && fullAuditRes.status === "SUCCESS" ? fullAuditRes : null;
 
       if (!StudioState.selectedRunId || !StudioState.runs.some((r) => r.run_id === StudioState.selectedRunId)) {
         StudioState.selectedRunId = StudioState.runs[0]?.run_id || null;
@@ -1314,6 +1440,7 @@
       renderFreshnessStrip();
       renderRunSelector();
       renderEnginesStrip();
+      renderFullAuditPanel();
       await refreshRunArtifacts();
     } catch (err) {
       if (seq !== StudioState.loadSeq) return;
@@ -1357,6 +1484,11 @@
     if (btnRun && !btnRun.disabled) {
       btnRun.innerHTML = `${svgIcon("play")} <span>${esc(tx("Run Technical Crawl", "اجرای خزش فنی"))}</span>`;
     }
+    const btnFull = document.getElementById("btnRunFullAudit");
+    if (btnFull && !btnFull.disabled) {
+      btnFull.innerHTML = `${svgIcon("layers")} <span>${esc(tx("Full 5-Layer Audit", "ممیزی کامل ۵لایه"))}</span>`;
+    }
+    renderFullAuditPanel();
   }
 
   if (window.SerpTectI18n && typeof window.SerpTectI18n.onLangChange === "function") {

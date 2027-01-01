@@ -157,3 +157,63 @@ def test_playwright_nested_asyncio_and_ssrf_guard():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_playwright_captures_console_errors_blocked_robots_resources_and_mobile():
+    class _DiagHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/robots.txt":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"User-agent: *\nDisallow: /private-assets/\n")
+            elif self.path == "/private-assets/app.js":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript")
+                self.end_headers()
+                self.wfile.write(b"console.error('Simulated runtime error for audit');")
+            elif self.path == "/page":
+                html = (
+                    '<!doctype html><html><head><title>Diag Page</title>'
+                    '<link rel="stylesheet" href="/private-assets/style.css">'
+                    '</head><body><h1>Diag</h1>'
+                    '<script src="/private-assets/app.js"></script>'
+                    '</body></html>'
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(html)
+            else:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"body{}")
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _DiagHandler)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        pool = PlaywrightRendererPool()
+        out = pool.render_urls_sync(
+            urls=[f"{base_url}/page"],
+            base_domain=base_url,
+            max_contexts=1,
+            wait_until="load",
+            allow_localhost=True,
+            mobile=True,
+            check_robots_resources=True,
+        )
+        res = out[f"{base_url}/page"]
+        assert res["success"] is True
+        assert res["emulated_device"] == "mobile"
+        assert any("Simulated runtime error" in e for e in res["console_errors"])
+        blocked_urls = {b["url"] for b in res["blocked_by_robots_resources"]}
+        assert f"{base_url}/private-assets/app.js" in blocked_urls
+        assert f"{base_url}/private-assets/style.css" in blocked_urls
+    finally:
+        server.shutdown()
+        server.server_close()

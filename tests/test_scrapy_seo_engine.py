@@ -470,3 +470,54 @@ def test_persian_utf8_percent_encoded_canonical_links_and_sitemap(tmp_path, monk
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_large_ssr_page_over_250kb_no_false_positive_js_diff(tmp_path):
+    """Regression: SSR HTML >250KB must compare against full raw UnifiedCrawlPage signals, not truncated raw_html[:250000]."""
+    # Place >280KB of inline padding before the footer so raw_html[:250000] cuts off footer links & headings
+    padding_block = "<!-- " + ("x" * 280000) + " -->"
+    footer_links = "".join(f'<a href="/footer-page-{i}">Footer {i}</a>' for i in range(1, 10))
+    large_ssr_html = (
+        '<!doctype html><html lang="en"><head>'
+        "<title>Large SSR Page Benchmark</title>"
+        '<link rel="canonical" href="/large-ssr">'
+        "</head><body>"
+        "<h1>Large SSR Heading</h1>"
+        f"<p>{'server rendered content words ' * 40}</p>"
+        f"{padding_block}"
+        f"<footer><h2>Site Footer</h2>{footer_links}</footer>"
+        "</body></html>"
+    ).encode("utf-8")
+    assert len(large_ssr_html) > 280000
+
+    def handler(path: str, headers: Dict[str, str]):
+        if path == "/robots.txt":
+            return 200, {"Content-Type": "text/plain"}, b"User-agent: *\nAllow: /\n"
+        if path == "/large-ssr":
+            return 200, {"Content-Type": "text/html; charset=utf-8"}, large_ssr_html
+        return 404, {"Content-Type": "text/html"}, b"404"
+
+    server, base_url = _start_test_server(handler)
+    try:
+        res = ScrapySeoAdapter(workspace_root=tmp_path).crawl(
+            url=f"{base_url}/large-ssr",
+            max_urls=1,
+            max_depth=0,
+            tenant_slug=None,
+            persist_to_db=False,
+            js_render="always",
+            allow_localhost=True,
+        )
+        assert res.success is True
+        assert len(res.pages) == 1
+        p = res.pages[0]
+        assert p.js_rendered is True
+        assert p.js_dependent is False
+        assert p.js_diff is not None
+        assert p.js_diff["raw_links_count"] == 9
+        assert p.js_diff["rendered_links_count"] == 9
+        assert p.js_diff["injected_internal_links_count"] == 0
+        assert p.js_diff["injected_headings"] == []
+    finally:
+        server.shutdown()
+        server.server_close()

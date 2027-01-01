@@ -33,7 +33,7 @@ from core.crawler.schema_geo_analyzer import SchemaGeoAnalyzer
 from core.crawler.security import SSRFGuard, SecurityCrawlerError
 from core.providers.provenance import DataProvenance
 
-CLI_VERSION = "1.2.0"
+CLI_VERSION = "1.3.0"
 USER_AGENT = f"SerpTect/{CLI_VERSION} (+https://github.com/erfanhita/serptect)"
 
 
@@ -527,6 +527,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_audit.add_argument("--timeout", type=float, default=15.0, help="HTTP request timeout in seconds (default: 15)")
     p_audit.add_argument("--allow-localhost", action="store_true", help="Allow auditing localhost/127.0.0.1 for staging")
 
+    # full-audit (5-layer pipeline: Scrapy + Mobile Playwright + SiteOne + lychee/httpx + Lighthouse + GEO)
+    p_fa = sub.add_parser("full-audit", help="Run the 5-layer full-site technical SEO audit and export XLSX, JSON, and Markdown")
+    p_fa.add_argument("url", help="Target website URL (e.g. https://example.org/)")
+    p_fa.add_argument("--out", required=True, help="Output directory for audit_report.xlsx, audit_report.json, and audit_report.md")
+    p_fa.add_argument("--max-urls", type=int, default=500, help="Max HTML URLs for Scrapy backbone (default: 500)")
+    p_fa.add_argument("--max-depth", type=int, default=0, help="Max crawl depth (0 = unlimited)")
+    p_fa.add_argument("--js-render", choices=["sample", "auto", "always", "off"], default="sample")
+    p_fa.add_argument("--js-sample-limit", type=int, default=6)
+    p_fa.add_argument("--desktop", action="store_true", help="Emulate desktop instead of mobile-first in Playwright")
+    p_fa.add_argument("--no-siteone", action="store_true", help="Skip SiteOne HTTP asset & infrastructure check")
+    p_fa.add_argument("--no-outbound", action="store_true", help="Skip outbound external link audit")
+    p_fa.add_argument("--no-geo", action="store_true", help="Skip GEO (AI bots & /llms.txt) audit")
+    p_fa.add_argument("--no-cwv", action="store_true", help="Skip local Lighthouse Core Web Vitals pass")
+    p_fa.add_argument("--cwv-max-urls", type=int, default=5)
+    p_fa.add_argument("--ignore-robots", action="store_true", help="Ignore robots.txt during crawl")
+    p_fa.add_argument("--allow-localhost", action="store_true", help="Allow auditing localhost/127.0.0.1 for staging")
+
     # demo
     p_demo = sub.add_parser("demo", help="Initialize and run the isolated demo project (seo_demo_001)")
     p_demo.add_argument("--force", action="store_true", help="Force rerun ignoring checkpoints")
@@ -678,6 +695,38 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.command == "version":
         print(f"SerpTect {CLI_VERSION}")
+        return 0
+
+    if args.command == "full-audit":
+        from core.crawler.full_site_audit_pipeline import FullSiteAuditPipeline
+
+        pipeline = FullSiteAuditPipeline(workspace_root=Path.cwd())
+        res = pipeline.run(
+            url=args.url,
+            max_urls=args.max_urls,
+            max_depth=args.max_depth,
+            js_render=args.js_render,
+            js_sample_limit=args.js_sample_limit,
+            js_mobile=not args.desktop,
+            run_siteone_assets=not args.no_siteone,
+            check_outbound_links=not args.no_outbound,
+            run_geo_audit=not args.no_geo,
+            run_cwv=not args.no_cwv,
+            cwv_max_urls=args.cwv_max_urls,
+            respect_robots_txt=not args.ignore_robots,
+            allow_localhost=args.allow_localhost,
+            output_dir=Path(args.out).resolve(),
+        )
+        if not res.success:
+            print(f"[ERROR] {res.error_message}", file=sys.stderr)
+            return 1
+        kpis = res.report["executive_kpis"]
+        print(f"URL: {res.target_url} | Health Score: {kpis['overall_health_score']}/100 (Grade {kpis['health_grade']})")
+        print(f"Engines: {', '.join(res.report['meta']['engines_used'])} | Time: {res.execution_time_sec}s")
+        print(f"HTML: {kpis['pages_crawled_html']} | Broken Int/Ext: {kpis['broken_internal_urls']}/{kpis['broken_external_links']} | Assets Broken/>100KB: {kpis['broken_assets']}/{kpis['oversized_images']}")
+        print(f"  [SAVED] XLSX: {res.xlsx_path}")
+        print(f"  [SAVED] JSON: {res.json_path}")
+        print(f"  [SAVED] MD:   {res.markdown_path}")
         return 0
 
     if args.command == "audit":

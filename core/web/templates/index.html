@@ -254,7 +254,7 @@
 <span class="health-dot"></span>
 <span data-i18n="ui.k086">Connected &amp; Ready</span>
 </span>
-<span dir="ltr">v1.2.0</span>
+<span dir="ltr">v1.3.0</span>
 </div>
 </aside>
 <!-- Main Workspace Wrapper -->
@@ -1107,10 +1107,15 @@
 <svg aria-hidden="true" class="cs-svg" viewbox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
 <span data-i18n="ui.k376">Start Crawl</span>
 </button>
+<button class="btn btn-secondary btn-sm cs-btn-icon" id="btnRunFullAudit" type="button">
+<svg aria-hidden="true" class="cs-svg" viewbox="0 0 24 24"><path d="m12 2 9 4.5-9 4.5-9-4.5Z"></path><path d="m3 12 9 4.5 9-4.5"></path><path d="m3 17.5 9 4.5 9-4.5"></path></svg>
+<span>Full 5-Layer Audit</span>
+</button>
 <button class="btn btn-secondary btn-sm cs-btn-icon" data-i18n="ui.k377" id="btnCancelCrawl" style="display:none;" type="button">Stop Crawl</button>
 <button class="btn btn-secondary btn-sm cs-btn-icon" data-i18n="ui.k378" id="btnResumeCrawl" style="display:none;" type="button">Resume Previous Crawl</button>
 </div>
 <div class="cs-alert cs-tone-info" id="crawlProgressAlert" style="display:none;"></div>
+<div class="panel" id="csFullAuditPanel" style="display:none; margin-top:12px;"></div>
 </div>
 <!-- 6 KPI Cards -->
 <div class="stats-grid cs-kpi-grid" id="techStatsGrid"></div>

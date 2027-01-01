@@ -462,10 +462,12 @@ class SerpTectSpider(scrapy.Spider):
         if len(self._emitted_urls) % 25 == 0:
             self._write_stats(reason="in_progress")
         raw_snippet = ""
+        js_candidate = False
         if response.status == 200 and "html" in page.content_type:
             if self.js_render == "always" or (
                 self.js_render == "auto" and _is_spa_candidate_html(page.raw_html, page.word_count, page.h1)
             ):
+                js_candidate = True
                 raw_snippet = page.raw_html
 
         yield {
@@ -474,6 +476,7 @@ class SerpTectSpider(scrapy.Spider):
             "links": [e.to_dict() for e in edges],
             "redirect_hop": None,
             "raw_html_snippet": raw_snippet,
+            "js_render_candidate": js_candidate,
         }
 
         # Follow internal HTML links within depth and max_urls limits
